@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { Download, RotateCcw, Trash2, Upload } from 'lucide-react'
+import { Download, FolderOpen, RotateCcw, Trash2, Upload } from 'lucide-react'
+import { isTauri } from '@tauri-apps/api/core'
 import { useSettingsStore } from '@shared'
+import { useDownloadDirectory } from '@/hooks/useDownloadDirectory'
+import { chooseDownloadDirectory } from '@/services/shellService'
+import { useDesktopPreferences } from '@/store/desktopPreferences'
 import { clearPageCache, getPageCacheStats } from '@/utils/indexedDB'
 import { showToast } from '@/utils/toast'
 import {
@@ -13,7 +17,7 @@ type PendingAction = { type: 'clear' } | { type: 'reset' } | { type: 'import'; p
 
 const confirmations = {
   clear: { title: '清理页面缓存？', description: '将删除已缓存的首页和歌手资料。下次打开这些页面时会重新加载。', action: '清理缓存' },
-  reset: { title: '恢复默认设置？', description: '外观、播放偏好、桌面行为和搜索快捷键将恢复默认。收藏、播放记录与本地音乐将保留。', action: '恢复默认' },
+  reset: { title: '恢复默认设置？', description: '应用偏好和下载位置将恢复默认。收藏、播放记录与本地音乐将保留。', action: '恢复默认' },
   import: { title: '导入设置备份？', description: '此备份中的外观、播放偏好、桌面行为和搜索快捷键将覆盖当前设置。', action: '导入设置' },
 }
 
@@ -25,10 +29,12 @@ function describeCache({ entries, bytes }: { entries: number; bytes: number }) {
 export default function StorageSettings() {
   const enableCache = useSettingsStore(state => state.enableCache)
   const setEnableCache = useSettingsStore(state => state.setEnableCache)
+  const { directory, currentPath } = useDownloadDirectory()
   const fileInput = useRef<HTMLInputElement>(null)
   const [cacheLabel, setCacheLabel] = useState('正在读取…')
   const [pending, setPending] = useState<PendingAction>()
   const [working, setWorking] = useState(false)
+  const [choosingDirectory, setChoosingDirectory] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -38,6 +44,18 @@ export default function StorageSettings() {
     )
     return () => { active = false }
   }, [])
+
+  async function changeDownloadDirectory() {
+    setChoosingDirectory(true)
+    try {
+      const selected = await chooseDownloadDirectory(directory)
+      if (selected !== null) useDesktopPreferences.setState({ downloadDirectory: selected })
+    } catch (error) {
+      showToast('无法选择下载文件夹', String(error))
+    } finally {
+      setChoosingDirectory(false)
+    }
+  }
 
   function exportSettings() {
     const url = URL.createObjectURL(new Blob([serializeSettingsPreferences()], { type: 'application/json' }))
@@ -84,6 +102,24 @@ export default function StorageSettings() {
   const confirmation = pending && confirmations[pending.type]
   return (
     <>
+      <SettingGroup id="settings-download-location" title="下载位置">
+        <SettingRow title="歌曲下载文件夹" detail={
+          <div className="min-w-0 wrap-anywhere">
+            <div title={currentPath}>{currentPath}</div>
+            <div>更改后添加的下载任务将保存到这里。</div>
+          </div>
+        }>
+          <button type="button" className="settings-button" disabled={choosingDirectory || !isTauri()} onClick={changeDownloadDirectory}>
+            <FolderOpen size={15} aria-hidden="true" />选择文件夹
+          </button>
+          {directory && (
+            <button type="button" className="settings-button" disabled={choosingDirectory}
+              onClick={() => useDesktopPreferences.setState({ downloadDirectory: null })}>
+              <RotateCcw size={15} aria-hidden="true" />使用默认位置
+            </button>
+          )}
+        </SettingRow>
+      </SettingGroup>
       <SettingGroup id="settings-cache" title="页面缓存">
         <SettingRow title="使用页面缓存" detail="缓存首页和歌手资料，加快重复访问时的加载速度。">
           <SettingsSwitch label="使用页面缓存" value={enableCache} onChange={setEnableCache} />

@@ -7,7 +7,6 @@ import {
   setDownloadCallbacks,
   type DownloadTask,
   type SongMeta,
-  type DownloadState,
 } from '@/utils/download'
 
 export interface CompletedItem extends SongMeta {
@@ -15,6 +14,7 @@ export interface CompletedItem extends SongMeta {
   songName: string
   artist?: string
   fileName: string
+  directory?: string
   downloadedAt: number
   fileSize?: number
   picUrl?: string
@@ -39,7 +39,7 @@ export const useDownloadStore = create<DownloadStore>()(
         (taskId, progress, loaded, total) => {
           set((s) => {
             const t = s.tasks.get(taskId)
-            if (t) {
+            if (t?.state === 'downloading') {
               const next = new Map(s.tasks)
               next.set(taskId, { ...t, progress, loaded, total })
               return { tasks: next }
@@ -47,8 +47,8 @@ export const useDownloadStore = create<DownloadStore>()(
             return {}
           })
         },
-        (taskId, state, error) => {
-          if (state === 'completed') {
+        (taskId, state, error, file) => {
+          if (state === 'completed' && file) {
             set((s) => {
               const t = s.tasks.get(taskId)
               if (!t) {
@@ -57,15 +57,16 @@ export const useDownloadStore = create<DownloadStore>()(
               }
               
               const next = new Map(s.tasks)
-              next.set(taskId, { ...t, state: 'completed' as DownloadState, progress: 100 })
+              next.set(taskId, { ...t, state, progress: 100, loaded: file.fileSize, total: file.fileSize })
               
               const completedItem: CompletedItem = {
                 songId: t.songId,
                 songName: t.songName || '未知歌曲',
                 artist: t.artist,
-                fileName: `${t.songName || '未知歌曲'}${t.artist ? ` - ${t.artist}` : ''}.mp3`,
+                fileName: file.fileName,
+                directory: file.directory,
                 downloadedAt: Date.now(),
-                fileSize: t.total > 0 ? t.total : undefined,
+                fileSize: file.fileSize,
                 picUrl: t.picUrl,
                 album: t.album,
                 artists: t.artists,

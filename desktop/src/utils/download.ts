@@ -1,9 +1,11 @@
-import { getSongAlbum, getSongArtists, type MusicEntity } from '@/utils/songMetadata'
-import { showToast } from './toast'
+import { Channel, invoke, isTauri, Resource } from '@tauri-apps/api/core'
+import { useSettingsStore, type SongResult } from '@shared'
 import { getMusicUrl } from '@shared/api/music'
-import type { SongResult } from '@shared'
+import { musicParser } from '@shared/services/musicParser'
+import { useDesktopPreferences } from '@/store/desktopPreferences'
+import { getSongAlbum, getSongArtists, isOnlineSong, type MusicEntity } from './songMetadata'
+import { showToast } from './toast'
 
-/* ─── 下载任务状态 ─── */
 export type DownloadState = 'queued' | 'downloading' | 'completed' | 'failed' | 'cancelled'
 
 export interface SongMeta {
@@ -18,28 +20,40 @@ export interface DownloadTask extends SongMeta {
   songId: number
   songName: string
   artist?: string
-  url: string
   state: DownloadState
   progress: number
   loaded: number
   total: number
   createdAt: number
-  blobUrl?: string
   error?: string
-  // 歌曲元信息（传给完成记录）
-  picUrl?: string
-  album?: string
+}
+
+interface QueuedDownload {
+  task: DownloadTask
+  directory: string | null
+  source: string | SongResult
+}
+
+interface DownloadProgress {
+  loaded: number
+  total: number | null
+}
+
+interface SavedDownload {
+  directory?: string
+  fileName: string
+  fileSize: number
 }
 
 type ProgressCallback = (taskId: string, progress: number, loaded: number, total: number) => void
-type StateCallback = (taskId: string, state: DownloadState, error?: string) => void
-export type TaskQueuedCallback = (task: DownloadTask) => void  // ★ 任务入队时通知 store
+type StateCallback = (taskId: string, state: DownloadState, error?: string, file?: SavedDownload) => void
+type TaskQueuedCallback = (task: DownloadTask) => void
 
-/* ─── 内部并发控制 ─── */
 const MAX_CONCURRENT = 2
-const queue: DownloadTask[] = []
-const controllers: Map<string, AbortController> = new Map()
+const queue: QueuedDownload[] = []
+const controllers = new Map<string, AbortController>()
 let running = 0
+let sequence = 0
 
 let onProgress: ProgressCallback | null = null
 let onStateChange: StateCallback | null = null
@@ -55,79 +69,140 @@ export function setDownloadCallbacks(
   onTaskQueued = queued
 }
 
-function taskId(songId: number): string {
-  return `dl_${songId}_${Date.now()}`
+function errorKind(error: unknown): unknown {
+  return typeof error === 'object' && error !== null && 'kind' in error ? error.kind : undefined
 }
 
-/* ─── 核心下载逻辑 ─── */
-async function doDownload(task: DownloadTask) {
+function errorMessage(error: unknown): string {
+  return typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : String(error)
+}
+
+async function saveNativeDownload(
+  url: string,
+  directory: string | null,
+  name: string,
+  signal: AbortSignal,
+  reportProgress: (progress: DownloadProgress) => void,
+): Promise<SavedDownload> {
+  const resource = new Resource(await invoke<number>('create_music_download'))
+  let closing: Promise<void> | undefined
+  const close = () => closing ??= resource.close()
+  const cancel = () => { void close().catch(console.warn) }
+
+  signal.addEventListener('abort', cancel, { once: true })
+  try {
+    signal.throwIfAborted()
+    const onProgress = new Channel<DownloadProgress>(reportProgress)
+    return await invoke('download_music_file', { rid: resource.rid, url, directory, name, onProgress })
+  } finally {
+    signal.removeEventListener('abort', cancel)
+    await close().catch(console.warn)
+  }
+}
+
+async function saveBrowserDownload(
+  url: string,
+  name: string,
+  signal: AbortSignal,
+  reportProgress: (progress: DownloadProgress) => void,
+): Promise<SavedDownload> {
+  const response = await fetch(url, { signal })
+  if (!response.ok) throw new Error('HTTP ' + response.status)
+  if (!response.body) throw new Error('音源未返回文件')
+
+  const total = Number(response.headers.get('content-length')) || null
+  const reader = response.body.getReader()
+  const chunks: Uint8Array<ArrayBuffer>[] = []
+  let loaded = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    chunks.push(value)
+    loaded += value.length
+    reportProgress({ loaded, total })
+  }
+  signal.throwIfAborted()
+  if (!loaded) throw new Error('音源返回了空文件')
+
+  const fileName = name + '.mp3'
+  const blobUrl = URL.createObjectURL(new Blob(chunks, { type: 'application/octet-stream' }))
+  const link = document.createElement('a')
+  link.href = blobUrl
+  link.download = fileName
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 5000)
+  return { fileName, fileSize: loaded }
+}
+
+async function* downloadUrls(source: string | SongResult, signal: AbortSignal): AsyncGenerator<string> {
+  if (typeof source === 'string') {
+    yield source
+    return
+  }
+  const quality = useSettingsStore.getState().musicQuality
+  try {
+    const response = await getMusicUrl(Number(source.id), true, signal)
+    const media = response?.data?.data?.[0]
+    if (media?.url && !media.freeTrialInfo) yield media.url
+  } catch (error) {
+    signal.throwIfAborted()
+    console.warn('[Download] Download URL request failed:', errorMessage(error))
+  }
+  signal.throwIfAborted()
+  yield* musicParser.parseDownloadUrls(source, quality, signal)
+}
+
+async function doDownload({ task, source, directory }: QueuedDownload) {
+  const { taskId, songName, artist } = task
   const controller = new AbortController()
-  controllers.set(task.taskId, controller)
+  const { signal } = controller
+  controllers.set(taskId, controller)
+  onStateChange?.(taskId, 'downloading')
 
   try {
-    console.log(`[Download] Starting: "${task.songName}" → ${task.url.substring(0, 60)}...`)
-    const resp = await fetch(task.url, { signal: controller.signal })
-
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
-    if (!resp.body) throw new Error('No readable stream')
-
-    const total = Number(resp.headers.get('content-length') || 0)
-    const reader = resp.body.getReader()
-    const chunks: Uint8Array[] = []
-    let loaded = 0
-
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      chunks.push(value)
-      loaded += value.length
-      if (total > 0) {
-        const pct = Math.round((loaded / total) * 100)
-        task.progress = pct
-        task.loaded = loaded
-        task.total = total
-        onProgress?.(task.taskId, pct, loaded, total)
-      }
+    const name = (songName || '未知歌曲') + (artist ? ' - ' + artist : '')
+    const attempted = new Set<string>()
+    let lastError: unknown
+    const reportProgress = ({ loaded, total }: DownloadProgress) => {
+      const progress = total ? Math.min(99, Math.round(loaded / total * 100)) : 0
+      onProgress?.(taskId, progress, loaded, total ?? 0)
     }
 
-    // 使用 application/octet-stream 强制浏览器下载而非播放
-    const blob = new Blob(chunks as BlobPart[], { type: 'application/octet-stream' })
-    const blobUrl = URL.createObjectURL(blob)
-    task.blobUrl = blobUrl
+    for await (const url of downloadUrls(source, signal)) {
+      signal.throwIfAborted()
+      if (!/^https?:\/\//i.test(url) || attempted.has(url)) continue
+      attempted.add(url)
+      reportProgress({ loaded: 0, total: null })
 
-    // 触发下载
-    const a = document.createElement('a')
-    a.href = blobUrl
-    a.download = `${task.songName}${task.artist ? ` - ${task.artist}` : ''}.mp3`
-    a.style.display = 'none'
-    document.body.appendChild(a)
-    a.click()
-    setTimeout(() => {
-      document.body.removeChild(a)
-      URL.revokeObjectURL(blobUrl)
-      task.blobUrl = undefined
-    }, 5000)
+      let file: SavedDownload
+      try {
+        file = isTauri()
+          ? await saveNativeDownload(url, directory, name, signal, reportProgress)
+          : await saveBrowserDownload(url, name, signal, reportProgress)
+      } catch (error) {
+        signal.throwIfAborted()
+        if (isTauri() && errorKind(error) !== 'media') throw error
+        lastError = error
+        continue
+      }
 
-    task.state = 'completed'
-    onStateChange?.(task.taskId, 'completed')
-    console.log(`[Download] Completed: "${task.songName}" (${(loaded / 1024 / 1024).toFixed(1)} MB)`)
-    showToast('下载完成', task.songName)
+      onStateChange?.(taskId, 'completed', undefined, file)
+      showToast('下载完成', songName)
+      return
+    }
 
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error)
-    if (error instanceof Error && error.name === 'AbortError') {
-      task.state = 'cancelled'
-      onStateChange?.(task.taskId, 'cancelled')
-      console.log(`[Download] Cancelled: "${task.songName}"`)
+    signal.throwIfAborted()
+    throw lastError ?? new Error('未找到可用的下载链接')
+  } catch (error) {
+    if (signal.aborted || errorKind(error) === 'cancelled') {
+      onStateChange?.(taskId, 'cancelled')
     } else {
-      task.state = 'failed'
-      task.error = message
-      onStateChange?.(task.taskId, 'failed', message)
-      console.error(`[Download] Failed: "${task.songName}"`, error)
-      showToast('下载失败', `${task.songName}: ${message}`)
+      const message = errorMessage(error)
+      onStateChange?.(taskId, 'failed', message)
+      showToast('下载失败', songName + ' · ' + message)
     }
   } finally {
-    controllers.delete(task.taskId)
+    controllers.delete(taskId)
     running--
     pumpQueue()
   }
@@ -137,15 +212,38 @@ function pumpQueue() {
   while (running < MAX_CONCURRENT && queue.length > 0) {
     const next = queue.shift()
     if (!next) break
-    if (next.state === 'cancelled') continue
-    next.state = 'downloading'
-    onStateChange?.(next.taskId, 'downloading')
     running++
-    doDownload(next)
+    void doDownload(next)
   }
 }
 
-/* ─── 公开 API ─── */
+function enqueueDownload(
+  songId: number,
+  songName: string,
+  source: string | SongResult,
+  artist?: string,
+  meta?: SongMeta,
+): string {
+  const createdAt = Date.now()
+  const task: DownloadTask = {
+    ...meta,
+    taskId: 'dl_' + songId + '_' + createdAt + '_' + sequence++,
+    songId,
+    songName,
+    artist,
+    state: 'queued',
+    progress: 0,
+    loaded: 0,
+    total: 0,
+    createdAt,
+  }
+  const { downloadDirectory: directory } = useDesktopPreferences.getState()
+  queue.push({ task, directory, source })
+  onTaskQueued?.(task)
+  pumpQueue()
+  return task.taskId
+}
+
 export function addDownload(
   songId: number,
   songName: string,
@@ -153,93 +251,44 @@ export function addDownload(
   artist?: string,
   meta?: SongMeta,
 ): string {
-  const id = taskId(songId)
-  const task: DownloadTask = {
-    taskId: id,
-    songId,
-    songName,
-    artist,
-    url,
-    state: 'queued',
-    progress: 0,
-    loaded: 0,
-    total: 0,
-    createdAt: Date.now(),
-    picUrl: meta?.picUrl,
-    album: meta?.album,
-    artists: meta?.artists,
-    albumId: meta?.albumId,
-  }
-  queue.push(task)
-  onStateChange?.(id, 'queued')
-  onTaskQueued?.(task)
-  console.log(`[Download] Queued: "${songName}" (queue: ${queue.length}, running: ${running})`)
-  pumpQueue()
-  return id
+  return enqueueDownload(songId, songName, url, artist, meta)
 }
 
-// ★ Bug 1 修复：导出 downloadSong 别名供 SongRow 使用
 export const downloadSong = addDownload
 
-/**
- * Resolve a fresh media URL before downloading. Playback URLs may point to a
- * parser/proxy that can be played by the audio element but rejects fetch.
- * Song menus and detail pages must share this entry point.
- */
-export async function queueSongDownload(song: SongResult): Promise<boolean> {
-  try {
-    showToast('正在获取下载链接...', song.name)
-    const response = await getMusicUrl(Number(song.id), false)
-    const url = response?.data?.data?.[0]?.url
-
-    if (!url) {
-      showToast('获取下载链接失败', '该歌曲可能无法下载')
-      return false
-    }
-
-    const artists = getSongArtists(song)
-    const artist = artists.map(item => item.name).join(' / ') || undefined
-    const album = getSongAlbum(song)
-    addDownload(Number(song.id), song.name, url, artist, {
-      picUrl: song.picUrl || album?.picUrl,
-      album: album?.name,
-      artists,
-      albumId: album?.id,
-    })
-    showToast('已加入下载队列', song.name)
-    return true
-  } catch (error: unknown) {
-    console.error('[Download] Failed to fetch URL:', error)
-    showToast('获取下载链接失败', error instanceof Error ? error.message : '网络错误')
-    return false
-  }
+export function queueSongDownload(song: SongResult): boolean {
+  if (!isOnlineSong(song)) return false
+  const artists = getSongArtists(song)
+  const artist = artists.map(item => item.name).join(' / ') || undefined
+  const album = getSongAlbum(song)
+  enqueueDownload(Number(song.id), song.name, song, artist, {
+    picUrl: song.picUrl || album?.picUrl,
+    album: album?.name,
+    artists,
+    albumId: album?.id,
+  })
+  showToast('已加入下载队列', song.name)
+  return true
 }
 
 export function batchDownload(songs: Array<{ songId: number; songName: string; url: string; artist?: string; picUrl?: string; album?: string }>) {
-  const ids: string[] = []
-  for (const s of songs) {
-    ids.push(addDownload(s.songId, s.songName, s.url, s.artist, { picUrl: s.picUrl, album: s.album }))
-  }
-  showToast('批量下载', `${songs.length} 首歌曲已加入队列`)
+  const ids = songs.map(song => addDownload(song.songId, song.songName, song.url, song.artist, {
+    picUrl: song.picUrl,
+    album: song.album,
+  }))
+  showToast('批量下载', songs.length + ' 首歌曲已加入队列')
   return ids
 }
 
 export function cancelDownload(taskId: string) {
-  // 先 abort 正在下载的 controller
-  const controller = controllers.get(taskId)
-  if (controller) {
-    controller.abort()
-    controllers.delete(taskId)
-  }
-  // 同时从队列移除尚未开始的任务
-  const idx = queue.findIndex(t => t.taskId === taskId)
-  if (idx >= 0) {
-    queue[idx].state = 'cancelled'
-    queue.splice(idx, 1)
+  controllers.get(taskId)?.abort()
+  const index = queue.findIndex(({ task }) => task.taskId === taskId)
+  if (index >= 0) {
+    queue.splice(index, 1)
     onStateChange?.(taskId, 'cancelled')
   }
 }
 
 export function getQueueSnapshot(): DownloadTask[] {
-  return [...queue]
+  return queue.map(({ task }) => task)
 }

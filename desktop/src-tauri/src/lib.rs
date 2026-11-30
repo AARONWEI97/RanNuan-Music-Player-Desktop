@@ -1,4 +1,3 @@
-use std::process::Command;
 use std::{
     sync::Mutex,
     time::{Duration, Instant},
@@ -24,6 +23,7 @@ const LYRICS_W: f64 = 700.0;
 const LYRICS_H: f64 = 200.0;
 
 mod taskbar_mini;
+mod downloads;
 
 // ═══════════════ 托盘句柄状态（跨线程安全，用于动态更新 tooltip）═══════════════
 struct TrayState {
@@ -161,35 +161,6 @@ mod lyrics_hotkey_hook {
             occupied.join(" / ")
         );
     }
-}
-
-// ═══════════════ 下载路径 ═══════════════
-fn get_downloads_dir() -> String {
-    if cfg!(target_os = "windows") {
-        let up = std::env::var("USERPROFILE").unwrap_or_default();
-        format!("{}\\Downloads", up)
-    } else {
-        let home = std::env::var("HOME").unwrap_or_default();
-        format!("{}/Downloads", home)
-    }
-}
-
-#[tauri::command]
-fn get_downloads_path() -> String {
-    get_downloads_dir()
-}
-
-#[tauri::command]
-fn open_downloads_folder() -> Result<(), String> {
-    let path = get_downloads_dir();
-    if cfg!(target_os = "windows") {
-        Command::new("explorer").arg(&path).spawn().map_err(|e| e.to_string())?;
-    } else if cfg!(target_os = "macos") {
-        Command::new("open").arg(&path).spawn().map_err(|e| e.to_string())?;
-    } else {
-        Command::new("xdg-open").arg(&path).spawn().map_err(|e| e.to_string())?;
-    }
-    Ok(())
 }
 
 // ═══════════════ 托盘 tooltip 动态更新（前端调用） ═══════════════
@@ -692,9 +663,13 @@ fn build_fallback_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Men
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
-            get_downloads_path,
-            open_downloads_folder,
+            downloads::get_downloads_path,
+            downloads::choose_download_directory,
+            downloads::open_downloads_folder,
+            downloads::create_music_download,
+            downloads::download_music_file,
             update_tray_tooltip,
             show_main_window,
             toggle_main_window,

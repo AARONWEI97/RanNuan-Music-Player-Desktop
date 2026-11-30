@@ -65,7 +65,7 @@ export function useSongMenu() {
       { label: '歌曲详情', icon: <Info />, disabled: !online, onClick: () => go(`/song/${song.id}`) },
       { label: '下载', icon: <Download />, disabled: !online, onClick: async () => {
         const { queueSongDownload } = await import('@/utils/download')
-        await queueSongDownload(song)
+        queueSongDownload(song)
       } },
       divider(),
       { label: '相似推荐', icon: <Music />, disabled: !online, onClick: () => go(`/song/${song.id}?tab=similar`) },

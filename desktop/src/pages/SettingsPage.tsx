@@ -27,8 +27,8 @@ const categories = [
     topics: [['app-keys', '应用内快捷键', '全局搜索 Ctrl Space Esc 播放 暂停'], ['system-keys', '系统级快捷键', '媒体键 桌面歌词 锁定 切歌']] },
   { id: 'network', title: '网络与音源', icon: Wifi, description: '检测音乐服务连接，查看播放音源的选择方式。',
     topics: [['connection', '服务诊断', '检测连接 音乐服务 延迟 网络 API'], ['sources', '播放音源', '单曲音源 自动回退 音乐来源']] },
-  { id: 'storage', title: '数据与存储', icon: Database, description: '管理缓存，备份或恢复偏好。',
-    topics: [['cache', '页面缓存', '缓存用量 清理缓存'], ['backup', '备份与恢复', '导入 导出 设置备份 恢复默认 重置']] },
+  { id: 'storage', title: '数据与存储', icon: Database, description: '选择歌曲下载位置，管理缓存和设置备份。',
+    topics: [['download-location', '下载位置', '歌曲下载 文件夹 目录 保存路径'], ['cache', '页面缓存', '缓存用量 清理缓存'], ['backup', '备份与恢复', '导入 导出 设置备份 恢复默认 重置']] },
   { id: 'about', title: '关于', icon: CircleHelp, description: '查看版本、更新和开源信息。',
     topics: [['app-info', '应用信息', '版本 更新 发布日志 平台 Windows macOS Linux'], ['project', '开源项目', 'GitHub MIT 许可']] },
 ] as const

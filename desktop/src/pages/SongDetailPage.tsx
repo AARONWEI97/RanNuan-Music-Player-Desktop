@@ -501,7 +501,7 @@ export default function SongDetailPage() {
     setDownloading(true)
     try {
       const { queueSongDownload } = await import('@/utils/download')
-      await queueSongDownload(playMusic)
+      queueSongDownload(playMusic)
     } finally {
       setDownloading(false)
     }
@@ -577,9 +577,9 @@ export default function SongDetailPage() {
           </button>
           <button
             onClick={handleDownload}
-            disabled={downloading}
+            disabled={downloading || !playMusic}
             className="p-1.5 rounded-lg text-gray-400 hover:text-[#e60026] hover:bg-gray-100 dark:hover:bg-white/[0.06] transition-all disabled:opacity-50 disabled:cursor-wait"
-            title={downloading ? '正在获取下载链接' : '下载'}
+            title={downloading ? '正在添加下载任务' : '下载'}
           >
             <Download className={`w-4 h-4 ${downloading ? 'animate-pulse' : ''}`} />
           </button>

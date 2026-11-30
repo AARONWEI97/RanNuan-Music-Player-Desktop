@@ -135,35 +135,40 @@ class UnblockApiMatchStrategy implements MusicSourceStrategy {
   enabled = true;
 
   async parse(id: string | number, songData: SongResult, _quality: string): Promise<MusicParseResult | null> {
+    for await (const result of this.parseCandidates(id, songData)) {
+      return result;
+    }
+    return null;
+  }
+
+  async *parseCandidates(id: string | number, songData: SongResult, signal?: AbortSignal): AsyncGenerator<MusicParseResult> {
     // ★ 与服务器 unblock_test.html 支持的音源对齐
     // 服务器实际支持的 source: bodian, qq, migu, kugou, kuwo, pyncmd
     // 不指定 source 的情况放最后，交给服务端做最终兜底
     const sources = ['pyncmd', 'bodian', 'qq', 'migu', 'kugou', 'kuwo', undefined];
 
     for (const source of sources) {
+      if (signal?.aborted) return;
       try {
         const params: Record<string, any> = { id };
         if (source) {
           params.source = source;
         }
-        const res = await request.get('/song/url/match', { params });
+        const res = await request.get('/song/url/match', { params, signal });
         // ★★★ 修复：/song/url/match 返回的是对象 data.url，不是数组 data[0].url ★★★
         const url = res?.data?.data?.url;
         if (url) {
           const resolved = source || 'bodian';
           console.log(`[MusicParser] UnblockApiMatch (${source || 'auto'}) found URL for "${songData.name}"`);
-          return { url, source: resolved };
-        }
-        if (source) {
+          yield { url, source: resolved };
+        } else if (source) {
           console.log(`[MusicParser] UnblockApiMatch (${source}): no URL for "${songData.name}"`);
         }
       } catch (e) {
+        if (signal?.aborted) return;
         console.warn(`[MusicParser] UnblockApiMatch (${source || 'auto'}) error:`, e instanceof Error ? e.message : String(e));
       }
     }
-
-    console.log(`[MusicParser] UnblockApiMatch: all sources failed for "${songData.name}"`);
-    return null;
   }
 
   /** 用指定单个 source 强制解析 */
@@ -436,6 +441,25 @@ export class MusicParser {
       new UnblockMusicServiceStrategy(),
       new FallbackApiStrategy(),
     ].sort((a, b) => a.priority - b.priority);
+  }
+
+  async *parseDownloadUrls(song: SongResult, quality: string, signal: AbortSignal): AsyncGenerator<string> {
+    for (const strategy of this.strategies) {
+      if (signal.aborted) return;
+      if (!strategy.enabled) continue;
+      try {
+        if (strategy instanceof UnblockApiMatchStrategy) {
+          for await (const { url } of strategy.parseCandidates(song.id, song, signal)) {
+            yield url;
+          }
+        } else {
+          const result = await strategy.parse(song.id, song, quality);
+          if (result) yield result.url;
+        }
+      } catch (error) {
+        console.warn(`[MusicParser] Download strategy "${strategy.name}" failed:`, error);
+      }
+    }
   }
 
   async parseMusic(

@@ -1,5 +1,5 @@
 import type { SongResult, ApiLyric } from '../types';
-import request, { TOKEN_KEY } from './request';
+import request, { TOKEN_KEY, type ApiRequestConfig } from './request';
 import { getStorageAdapter } from '../storageAdapter';
 import { useSettingsStore } from '../store/settingsStore';
 
@@ -13,7 +13,16 @@ export const getMusicQualityDetail = (id: number) => {
   return request.get('/song/music/detail', { params: { id } });
 };
 
-export const getMusicUrl = async (id: number, isDownloaded: boolean = false) => {
+interface MusicUrlItem {
+  url?: string | null;
+  freeTrialInfo?: unknown;
+}
+
+export const getMusicUrl = async (
+  id: number,
+  isDownloaded: boolean = false,
+  signal?: AbortSignal,
+): Promise<{ data: { data?: MusicUrlItem[] } }> => {
   const adapter = getStorageAdapter();
   const token = await adapter.getItem(TOKEN_KEY);
   const musicQuality = useSettingsStore.getState().musicQuality || 'higher';
@@ -22,25 +31,31 @@ export const getMusicUrl = async (id: number, isDownloaded: boolean = false) => 
 
   if (isDownloaded && token && !token.startsWith('uid:')) {
     try {
-      const url = '/song/download/url/v1';
-      const res = await request.get(url, {
+      const options: ApiRequestConfig = {
+        signal,
+        preserveAuthCookie: true,
+        noRetry: true,
         params: {
           id,
           level: musicQuality,
           encodeType,
           cookie: `${token} os=pc;`
         }
-      });
+      };
+      const res = await request.get<{ data?: MusicUrlItem }>('/song/download/url/v1', options);
 
-      if (res.data.data.url) {
+      if (res.data?.data?.url && !res.data.data.freeTrialInfo) {
         return { data: { data: [{ ...res.data.data }] } };
       }
     } catch (error) {
+      if (signal?.aborted) throw error;
       console.error('error', error);
     }
   }
 
-  return await request.get('/song/url/v1', {
+  const options: ApiRequestConfig = {
+    signal,
+    preserveAuthCookie: isDownloaded,
     params: {
       id,
       level: musicQuality,
@@ -49,7 +64,8 @@ export const getMusicUrl = async (id: number, isDownloaded: boolean = false) => 
       randomCNIP: true,
       ...(cookieWithOs ? { cookie: cookieWithOs } : {}),
     }
-  });
+  };
+  return request.get<{ data?: MusicUrlItem[] }>('/song/url/v1', options);
 };
 
 export const getMusicDetail = (ids: Array<number>) => {

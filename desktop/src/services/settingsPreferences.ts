@@ -20,7 +20,7 @@ export const musicQualities = [
 export const playbackModes = [['0', '列表循环'], ['1', '单曲循环'], ['2', '随机']] as const
 export const playbackRates = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
 
-export interface SettingsPreferences extends DesktopPreferences {
+export interface SettingsPreferences extends Omit<DesktopPreferences, 'downloadDirectory'> {
   theme: ThemeType
   musicQuality: string
   enableCache: boolean
@@ -28,7 +28,7 @@ export interface SettingsPreferences extends DesktopPreferences {
   playbackRate: number
 }
 
-export const defaultSettingsPreferences: SettingsPreferences = {
+export const defaultSettingsPreferences: SettingsPreferences & Pick<DesktopPreferences, 'downloadDirectory'> = {
   ...defaultDesktopPreferences,
   theme: 'dog-light',
   musicQuality: DEFAULT_MUSIC_QUALITY,
@@ -54,7 +54,7 @@ export function updatePlaybackRate(rate: number) {
   saveSession()
 }
 
-export function applySettingsPreferences(preferences: SettingsPreferences) {
+export function applySettingsPreferences(preferences: SettingsPreferences & Partial<Pick<DesktopPreferences, 'downloadDirectory'>>) {
   const { theme, musicQuality, enableCache, playMode, playbackRate, ...desktop } = preferences
   useSettingsStore.setState({ theme, musicQuality, enableCache })
   useDesktopPreferences.setState(desktop)

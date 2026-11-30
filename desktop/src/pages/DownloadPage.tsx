@@ -1,9 +1,9 @@
 import { useBackNavigation } from '@/hooks/useBackNavigation'
 import { ArtistLinks, AlbumLink } from '@/components/common/MusicLinks'
-import { useState, useEffect } from 'react'
+import { useDownloadDirectory } from '@/hooks/useDownloadDirectory'
 import { useDownloadStore, type CompletedItem } from '@/store/downloadStore'
 import { coverUrl, thumbUrl } from '@/utils/image'
-import { openDownloadsFolder, getDownloadsPath } from '@/services/shellService'
+import { openDownloadsFolder } from '@/services/shellService'
 import {
   ArrowLeft, Download, Music, CheckCircle2, Trash2,
   FolderOpen, XCircle, ExternalLink,
@@ -27,15 +27,14 @@ function formatSize(bytes: number) {
 /* ─── 列表行（已完成） ─── */
 function CompletedRow({
   item,
-  downloadsPath,
+  defaultPath,
   onDelete,
-  onOpenFolder,
 }: {
   item: CompletedItem
-  downloadsPath: string
+  defaultPath: string
   onDelete: (songId: number, downloadedAt: number) => void
-  onOpenFolder: () => void
 }) {
+  const path = item.directory ?? defaultPath
   return (
     <div className="group grid items-center gap-x-4 px-3 py-2.5 rounded-xl hover:bg-gray-50 dark:hover:bg-white/[0.03] transition-colors"
       style={{ gridTemplateColumns: '44px minmax(140px,1.5fr) minmax(100px,1fr) 80px 70px minmax(180px,1.5fr) 64px' }}>
@@ -78,15 +77,15 @@ function CompletedRow({
       {/* 文件路径 */}
       <div className="min-w-0 flex items-center gap-1">
         <FolderOpen className="w-3 h-3 text-gray-300 dark:text-gray-600 flex-shrink-0" />
-        <span className="text-[11px] text-gray-400 dark:text-gray-500 truncate">
-          {downloadsPath || 'Downloads 文件夹'}
+        <span title={path} className="text-[11px] text-gray-400 dark:text-gray-500 truncate">
+          {path}
         </span>
       </div>
 
       {/* 操作按钮 */}
       <div className="flex items-center justify-end gap-1">
         <button
-          onClick={onOpenFolder}
+          onClick={() => openDownloadsFolder(item.directory ?? null)}
           className="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors"
           title="打开存放文件夹"
         >
@@ -113,11 +112,7 @@ export default function DownloadPage() {
   const cancelTask = useDownloadStore((s) => s.cancelTask)
   const deleteCompleted = useDownloadStore((s) => s.deleteCompleted)
 
-  const [downloadsPath, setDownloadsPath] = useState('正在获取...')
-
-  useEffect(() => {
-    getDownloadsPath().then(setDownloadsPath)
-  }, [])
+  const { directory, defaultPath, currentPath: downloadsPath } = useDownloadDirectory()
 
   const taskList = [...tasks.values()].sort((a, b) => b.createdAt - a.createdAt)
   const activeCount = taskList.filter((t) => t.state === 'queued' || t.state === 'downloading').length
@@ -186,7 +181,7 @@ export default function DownloadPage() {
               </h1>
               {heroItem && 'songName' in heroItem && (
                 <p className="text-sm text-gray-500 dark:text-white/40 mt-1 truncate max-w-md">
-                  最近: {(heroItem as any).songName || heroItem}
+                  最近: {heroItem.songName}
                 </p>
               )}
             </div>
@@ -197,7 +192,7 @@ export default function DownloadPage() {
       {/* ═══ 工具栏（Sticky） ═══ */}
       <div className="sticky top-0 z-20 bg-white/80 dark:bg-black/80 backdrop-blur-xl border-b border-gray-100 dark:border-gray-800">
         <div className="flex items-center justify-between px-6 py-3">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             {/* 进行中 */}
             <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#e60026]/5 border border-[#e60026]/10">
               <Download className="w-3.5 h-3.5 text-[#e60026]" />
@@ -211,15 +206,15 @@ export default function DownloadPage() {
               <span className="text-[10px] text-gray-400">已完成</span>
             </div>
             {/* 文件位置 */}
-            <div className="flex items-center gap-1 text-[10px] text-gray-400">
-              <FolderOpen className="w-3 h-3" />
-              {downloadsPath}
+            <div className="flex min-w-0 items-center gap-1 text-[10px] text-gray-400">
+              <FolderOpen className="w-3 h-3 shrink-0" />
+              <span className="truncate" title={downloadsPath}>{downloadsPath}</span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
-              onClick={openDownloadsFolder}
+              onClick={() => openDownloadsFolder(directory)}
               className="flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-medium text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-500/10 border border-gray-200 dark:border-gray-700 transition-all"
               title="打开下载文件夹"
             >
@@ -388,9 +383,8 @@ export default function DownloadPage() {
                 <CompletedRow
                   key={`${item.songId}_${item.downloadedAt}`}
                   item={item}
-                  downloadsPath={downloadsPath}
+                  defaultPath={defaultPath}
                   onDelete={deleteCompleted}
-                  onOpenFolder={openDownloadsFolder}
                 />
               ))}
             </div>
@@ -416,7 +410,7 @@ export default function DownloadPage() {
               </div>
               <div className="flex items-center gap-2 justify-center">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                文件保存到 {downloadsPath}
+                <span className="min-w-0 wrap-anywhere">文件保存到 {downloadsPath}</span>
               </div>
             </div>
           </div>

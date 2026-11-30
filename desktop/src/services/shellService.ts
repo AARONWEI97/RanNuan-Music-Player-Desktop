@@ -1,34 +1,25 @@
-let _cachedPath: string | null = null
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import { showToast } from '@/utils/toast'
 
-/**
- * 获取下载文件夹完整路径（通过 Tauri 命令）
- */
+let defaultDownloadsPath: string | undefined
+
 export async function getDownloadsPath(): Promise<string> {
-  if (_cachedPath) return _cachedPath
-  try {
-    const { invoke } = await import('@tauri-apps/api/core')
-    const path: string = await invoke('get_downloads_path')
-    _cachedPath = path
-    return path
-  } catch {
-    // 非 Tauri 环境降级
-    return '~/Downloads'
-  }
+  if (!isTauri()) return '浏览器的下载目录'
+  defaultDownloadsPath ??= await invoke<string>('get_downloads_path')
+  return defaultDownloadsPath
 }
 
-/** 同步获取（优先缓存，无缓存时返回降级值） */
-export function getDownloadsPathSync(): string {
-  return _cachedPath || '~/Downloads'
+export async function chooseDownloadDirectory(currentDirectory: string | null): Promise<string | null> {
+  return invoke('choose_download_directory', {
+    currentDirectory: currentDirectory ?? await getDownloadsPath().catch(() => null),
+  })
 }
 
-/**
- * 通过 Tauri 命令打开下载文件夹
- */
-export async function openDownloadsFolder(): Promise<void> {
+export async function openDownloadsFolder(directory: string | null): Promise<void> {
+  if (!isTauri()) return
   try {
-    const { invoke } = await import('@tauri-apps/api/core')
-    await invoke('open_downloads_folder')
-  } catch (e) {
-    console.warn('[Shell] Cannot open folder:', e)
+    await invoke('open_downloads_folder', { directory })
+  } catch (error) {
+    showToast('无法打开下载文件夹', String(error))
   }
 }

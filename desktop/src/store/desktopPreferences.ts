@@ -8,6 +8,7 @@ export const defaultDesktopPreferences: DesktopPreferences = {
   miniPlayerMode: 'automatic',
   openSearchShortcut: 'Ctrl+K',
   toggleSearchShortcut: 'Ctrl+Shift+S',
+  downloadDirectory: null,
 }
 
 export interface DesktopPreferences {
@@ -17,6 +18,7 @@ export interface DesktopPreferences {
   miniPlayerMode: 'automatic' | 'floating'
   openSearchShortcut: string
   toggleSearchShortcut: string
+  downloadDirectory: string | null
 }
 
 export type SearchShortcut = 'openSearchShortcut' | 'toggleSearchShortcut'
