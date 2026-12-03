@@ -16,6 +16,7 @@ export interface DesktopPreferences {
   resumePlayback: boolean
   closeAction: 'tray' | 'quit'
   miniPlayerMode: 'automatic' | 'floating'
+  showSongBackgroundMv?: boolean
   openSearchShortcut: string
   toggleSearchShortcut: string
   downloadDirectory: string | null

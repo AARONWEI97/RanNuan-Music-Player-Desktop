@@ -1,9 +1,10 @@
-import request from './request';
+import request, { type ApiRequestConfig } from './request';
 
 export const getTopMv = (limit?: number, offset?: number, area?: string) => request.get('/top/mv', { params: { limit, offset, area } });
 export const getAllMv = (params?: any) => request.get('/mv/all', { params });
 export const getMvDetail = (mvid: number) => request.get('/mv/detail', { params: { mvid } });
-export const getMvUrl = (id: number, r?: number) => request.get('/mv/url', { params: { id, r } });
+export const getMvUrl = (id: number, r?: number, config?: ApiRequestConfig) =>
+  request.get<{ data?: { url?: string; r?: number }; url?: string; r?: number }>('/mv/url', { ...config, params: { id, r } });
 
 export const getVideoGroupList = () => request.get('/video/group/list');
 export const getVideoCategoryList = () => request.get('/video/category/list');

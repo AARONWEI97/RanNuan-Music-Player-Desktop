@@ -64,6 +64,7 @@ const restoredLocalUrls = new WeakMap<HTMLAudioElement, string>();
 let audioListenersController: AbortController | null = null;
 let progressInterval: number | null = null;
 let moduleDisposed = false;
+const audioClockListeners = new Set<(event: string) => void>();
 
 // ★ Generation counter — prevents race conditions from rapid song switching
 // Inspired by AlgerMusicPlayer's playbackController generation pattern
@@ -292,6 +293,12 @@ function setupAudioListeners(target: HTMLAudioElement) {
   audioListenersController = controller
   const options = { signal: controller.signal }
   const isCurrent = () => !moduleDisposed && audio === target
+
+  for (const event of ['playing', 'waiting', 'pause', 'seeking', 'seeked', 'ratechange', 'timeupdate', 'ended']) {
+    target.addEventListener(event, () => {
+      if (isCurrent()) audioClockListeners.forEach(listener => listener(event))
+    }, options)
+  }
 
   target.addEventListener('ended', () => {
     if (!isCurrent()) return
@@ -696,6 +703,20 @@ export function stop() {
 
 export function getCurrentTime(): number {
   return (audio?.currentTime || 0) * 1000;
+}
+
+export function getAudioPlaybackClock() {
+  return {
+    time: audio?.currentTime ?? 0,
+    rate: audio?.playbackRate ?? 1,
+    advancing: Boolean(audio && !audio.paused && !audio.ended && !audio.seeking &&
+      audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA),
+  }
+}
+
+export function subscribeToAudioPlaybackClock(listener: (event: string) => void) {
+  audioClockListeners.add(listener)
+  return () => { audioClockListeners.delete(listener) }
 }
 
 export function getDuration(): number {

@@ -3,27 +3,30 @@ import request, { type ApiRequestConfig } from './request';
 const loginRequestOptions: ApiRequestConfig = {
   noRetry: true,
   skipAuthCookie: true,
+  preserveAuthCookie: true,
 };
 
 const preserveAuthRequestOptions: ApiRequestConfig = {
   preserveAuthCookie: true,
 };
 
-export function getQrKey() {
-  return request.get('/login/qr/key', loginRequestOptions);
+export function getQrKey(signal?: AbortSignal) {
+  return request.get('/login/qr/key', { ...loginRequestOptions, signal });
 }
 
-export function createQr(key: string) {
+export function createQr(key: string, signal?: AbortSignal) {
   return request.get('/login/qr/create', {
     params: { key, qrimg: true },
     ...loginRequestOptions,
+    signal,
   });
 }
 
-export function checkQr(key: string, noCookie = false) {
+export function checkQr(key: string, noCookie = false, signal?: AbortSignal) {
   return request.get('/login/qr/check', {
     params: { key, ...(noCookie ? { noCookie: true } : {}) },
     ...loginRequestOptions,
+    signal,
   });
 }
 

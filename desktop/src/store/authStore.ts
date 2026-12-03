@@ -43,14 +43,13 @@ function parseProfile(profile?: ApiUserProfile | null): UserProfile | null {
 }
 
 async function fetchAuthenticatedProfile(): Promise<UserProfile | null> {
-  try {
-    const statusRes = await getLoginStatus()
-    if (!statusRes?.data?.data?.account?.id) return null
-    const profileRes = await getLoginUserDetail()
-    return parseProfile(profileRes?.data?.profile)
-  } catch {
-    return null
-  }
+  const statusRes = await getLoginStatus()
+  const status = statusRes?.data?.data ?? statusRes?.data
+  const profile = parseProfile(status?.profile)
+  if (profile || !status?.account?.id) return profile
+
+  const profileRes = await getLoginUserDetail()
+  return parseProfile(profileRes?.data?.profile)
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -88,7 +87,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({ isLoggedIn: false, profile: null, isChecking: false })
       return false
     } catch {
-      set({ isLoggedIn: false, profile: null, isChecking: false })
+      set({ isChecking: false })
       return false
     }
   },
@@ -102,7 +101,13 @@ export const useAuthStore = create<AuthState>((set) => ({
     // 登录后立即验证状态获取用户信息
     try {
       const statusRes = await getLoginStatus()
-      const accountData = statusRes?.data?.data?.account
+      const status = statusRes?.data?.data ?? statusRes?.data
+      const knownProfile = parseProfile(status?.profile)
+      if (knownProfile) {
+        set({ isLoggedIn: true, profile: knownProfile })
+        return
+      }
+      const accountData = status?.account
       if (accountData?.id) {
         // 登录态有效，获取详细用户信息
         const profileRes = await getLoginUserDetail()

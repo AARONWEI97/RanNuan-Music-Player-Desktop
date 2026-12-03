@@ -1,12 +1,14 @@
 import { useBackNavigation } from '@/hooks/useBackNavigation'
 import { ArtistLinks } from '@/components/common/MusicLinks'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { getMvDetail, getMvUrl, getSimiMv } from '@shared'
+import { getMvDetail, getSimiMv } from '@shared'
 import { ArrowLeft, Calendar, Eye, Heart, Loader, MessageCircle, Share2, Video } from 'lucide-react'
 import CommentSection from '@/components/common/CommentSection'
 import { coverUrl } from '@/utils/image'
 import { showToast } from '@/utils/toast'
+import { findMvSource } from '@/services/mvSource'
+import { useMvBufferTimeout } from '@/hooks/useMvBufferTimeout'
 
 function formatCount(n?: number) {
   if (!n) return '0'
@@ -25,8 +27,16 @@ function pickDetail(res: any) {
   return res?.data?.data || res?.data?.mv || res?.data || null
 }
 
-function pickUrl(res: any) {
-  return res?.data?.data?.url || res?.data?.url || ''
+function getQualities(detail: { brs?: { br?: number | string }[] } | null): number[] {
+  const entries = Array.isArray(detail?.brs) ? detail.brs : []
+  return [...new Set(entries.map(entry => Number(entry.br)).filter(quality => Number.isInteger(quality) && quality > 0))]
+    .sort((a, b) => b - a)
+}
+
+function preferredQualities(qualities: number[]) {
+  if (!qualities.length) return [720, 480, 240]
+  const standard = qualities.filter(quality => quality <= 720)
+  return standard.length ? standard : qualities
 }
 
 export default function MvPage() {
@@ -37,40 +47,44 @@ export default function MvPage() {
 
   const [detail, setDetail] = useState<any>(null)
   const [videoUrl, setVideoUrl] = useState('')
-  const [quality, setQuality] = useState<number>(1080)
+  const [quality, setQuality] = useState(720)
+  const [automatic, setAutomatic] = useState(true)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const requestRef = useRef<AbortController | null>(null)
+  const resume = useRef({ time: 0, playing: false, muted: false, volume: 1 })
   const [similar, setSimilar] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [urlLoading, setUrlLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const qualities = useMemo((): number[] => {
-    const brs = Array.isArray(detail?.brs) ? detail.brs : []
-    const list: number[] = []
-    for (const item of brs) {
-      const n = Number((item as { br?: number | string }).br)
-      if (Number.isFinite(n) && n > 0) list.push(n)
-    }
-    return [...new Set(list)].sort((a, b) => b - a)
-  }, [detail])
+  const qualities = useMemo(() => getQualities(detail), [detail])
 
-  const loadUrl = useCallback(async (nextQuality: number) => {
+  const loadUrl = useCallback(async (candidates: number[]) => {
     if (!mvId) return
-    setUrlLoading(true)
-    try {
-      const res = await getMvUrl(mvId, nextQuality)
-      const url = pickUrl(res)
-      if (!url) {
-        showToast('MV 地址不可用', '可能受版权或清晰度限制')
-        setVideoUrl('')
-      } else {
-        setVideoUrl(url)
+    requestRef.current?.abort()
+    const controller = new AbortController()
+    requestRef.current = controller
+    const video = videoRef.current
+    if (video) {
+      resume.current = {
+        time: video.currentTime,
+        playing: !video.paused && !video.ended,
+        muted: video.muted,
+        volume: video.volume,
       }
-    } catch {
-      setVideoUrl('')
-      showToast('MV 地址获取失败')
-    } finally {
-      setUrlLoading(false)
+      video.pause()
     }
+    setVideoUrl('')
+    setUrlLoading(true)
+    const source = await findMvSource(mvId, candidates, controller.signal)
+    if (controller.signal.aborted) return
+    if (source) {
+      setQuality(source.quality)
+      setVideoUrl(source.url)
+    } else {
+      showToast('MV 地址不可用', '可以尝试其他清晰度')
+    }
+    setUrlLoading(false)
   }, [mvId])
 
   useEffect(() => {
@@ -80,36 +94,38 @@ export default function MvPage() {
     setError('')
     setVideoUrl('')
 
-    Promise.allSettled([
-      getMvDetail(mvId),
-      getSimiMv(mvId),
-    ]).then(([detailRes, simiRes]) => {
+    getMvDetail(mvId).then(response => {
       if (cancelled) return
-      if (detailRes.status !== 'fulfilled') {
-        setError('MV 详情加载失败')
-        return
-      }
-      const nextDetail = pickDetail(detailRes.value)
+      const nextDetail = pickDetail(response)
       setDetail(nextDetail)
-      const brs = Array.isArray(nextDetail?.brs) ? nextDetail.brs : []
-      const bestQuality = brs.map((item: any) => Number(item.br)).filter(Boolean).sort((a: number, b: number) => b - a)[0] || 1080
-      setQuality(bestQuality)
-      loadUrl(bestQuality)
-      if (simiRes.status === 'fulfilled') {
-        setSimilar(simiRes.value?.data?.mvs || simiRes.value?.data?.data || [])
-      } else {
-        setSimilar([])
-      }
+      void loadUrl(preferredQualities(getQualities(nextDetail)))
+    }).catch(() => {
+      if (!cancelled) setError('MV 详情加载失败')
     }).finally(() => {
       if (!cancelled) setLoading(false)
     })
 
-    return () => { cancelled = true }
+    getSimiMv(mvId).then(({ data }) => {
+      if (!cancelled) setSimilar(data?.mvs || data?.data || [])
+    }).catch(() => {})
+
+    return () => {
+      cancelled = true
+      requestRef.current?.abort()
+    }
   }, [mvId, loadUrl])
 
+  const lowerQualities = preferredQualities(qualities).filter(option => option < quality)
+  useMvBufferTimeout(videoRef, videoUrl, automatic && lowerQualities.length > 0, () => { void loadUrl(lowerQualities) })
+
   const handleQuality = (next: number) => {
-    setQuality(next)
-    loadUrl(next)
+    setAutomatic(false)
+    void loadUrl([next])
+  }
+
+  const enableAutomatic = () => {
+    setAutomatic(true)
+    void loadUrl(preferredQualities(qualities))
   }
 
   if (loading) {
@@ -153,15 +169,33 @@ export default function MvPage() {
             {videoUrl ? (
               <video
                 key={videoUrl}
+                ref={videoRef}
                 src={videoUrl}
                 poster={cover ? coverUrl(cover) : undefined}
                 controls
+                playsInline
+                onLoadedMetadata={event => {
+                  const video = event.currentTarget
+                  const { time, playing, muted, volume } = resume.current
+                  video.muted = muted
+                  video.volume = volume
+                  if (time > 0 && time < video.duration) video.currentTime = time
+                  if (playing) void video.play().catch(() => {})
+                }}
+                onError={() => {
+                  if (automatic && lowerQualities.length) void loadUrl(lowerQualities)
+                  else {
+                    setVideoUrl('')
+                    showToast('MV 播放失败', '可以尝试其他清晰度')
+                  }
+                }}
                 className="w-full aspect-video bg-black"
               />
             ) : (
               <div className="aspect-video flex flex-col items-center justify-center text-white/55">
                 {urlLoading ? <Loader className="w-8 h-8 animate-spin mb-3" /> : <Video className="w-12 h-12 mb-3 opacity-40" />}
                 <p className="text-sm">{urlLoading ? '正在获取播放地址...' : '暂无可播放地址'}</p>
+                {!urlLoading && <button className="mt-2 text-sm text-white underline" onClick={enableAutomatic}>重试</button>}
               </div>
             )}
           </div>
@@ -176,12 +210,21 @@ export default function MvPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={automatic}
+                onClick={enableAutomatic}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold ${automatic ? 'bg-[#e60026] text-white' : 'bg-gray-100 text-gray-500 dark:bg-white/[0.06] dark:text-gray-300'}`}
+              >
+                自动{automatic && videoUrl ? ` · ${quality}P` : ''}
+              </button>
               {qualities.map((q) => (
                 <button
                   key={q}
+                  aria-pressed={!automatic && quality === q}
                   onClick={() => handleQuality(q)}
                   className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
-                    quality === q ? 'bg-[#e60026] text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1]'
+                    !automatic && quality === q ? 'bg-[#e60026] text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1]'
                   }`}
                 >
                   {q}P

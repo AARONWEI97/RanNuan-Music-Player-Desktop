@@ -1,0 +1,317 @@
+.dog-main:has(> .route-content > .song-detail) {
+  padding: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+.route-content:has(> .song-detail) {
+  height: 100%;
+}
+
+.dog-main:has(> .route-content > .song-detail) > .dog-corner-pet {
+  display: none;
+}
+
+.song-detail {
+  --detail-bg: var(--dog-cream, #f8f6f3);
+  --detail-panel: rgb(255 255 255 / 62%);
+  --detail-border: rgb(26 22 22 / 10%);
+  --detail-wiki: rgb(255 255 255 / 72%);
+  --detail-accent: var(--dog-accent-strong, #b80a2a);
+  position: relative;
+  isolation: isolate;
+  container-type: size;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--detail-bg);
+}
+
+.song-detail:where(.dark, .dark *) {
+  --detail-bg: var(--dog-cream, #18171a);
+  --detail-panel: rgb(24 23 27 / 70%);
+  --detail-border: rgb(255 255 255 / 14%);
+  --detail-wiki: rgb(255 255 255 / 7%);
+  --detail-accent: #ff9aab;
+}
+
+.song-detail[data-mv-visible='true'] {
+  --detail-panel: rgb(14 17 24 / 60%);
+  --detail-wiki: rgb(255 255 255 / 8%);
+  color: #fff;
+  color-scheme: dark;
+}
+
+.song-detail-background,
+.song-detail-mv,
+.song-detail-ambient-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.song-detail-ambient-cover {
+  object-fit: cover;
+  opacity: 0.21;
+  filter: blur(40px);
+  transform: scale(1.12);
+}
+
+.song-detail-mv {
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+
+.song-detail[data-mv-visible='true'] .song-detail-mv {
+  opacity: 1;
+}
+
+.song-detail-mv-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.song-detail-mv::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, rgb(9 12 20 / 64%), rgb(9 12 20 / 24%) 46%, rgb(9 12 20 / 49%));
+  content: '';
+}
+
+.song-detail-columns {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 0.86fr) minmax(0, 1fr);
+  gap: clamp(14px, 3cqw, 42px);
+  width: min(100%, 1320px);
+  height: 100%;
+  margin-inline: auto;
+  padding: clamp(12px, 3.8cqh, 32px) clamp(14px, 3.3cqw, 48px);
+}
+
+.song-detail-player {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  user-select: none;
+}
+
+.song-detail-toolbar {
+  flex: none;
+}
+
+.song-detail-player-body {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(5px, 1.4cqh, 14px);
+  width: min(100%, 420px);
+  margin: auto;
+  padding: 10px clamp(4px, 1.3cqw, 18px);
+}
+
+.song-detail-art {
+  position: relative;
+  width: min(100%, clamp(184px, 66cqh, 404px));
+  aspect-ratio: 5 / 3;
+  margin-block-start: clamp(6px, 1.2cqh, 12px);
+}
+
+.song-detail-cover {
+  width: 60%;
+  aspect-ratio: 1;
+  box-shadow: 0 22px 40px -17px rgb(6 8 14 / 58%);
+}
+
+.song-detail-vinyl {
+  position: absolute;
+  width: 53%;
+  aspect-ratio: 1;
+  top: 50%;
+  right: 0.5%;
+  translate: 0 -50%;
+  border-radius: 50%;
+  box-shadow: 0 14px 28px -12px rgb(6 8 14 / 62%);
+}
+
+.song-detail-vinyl-spin {
+  animation: vinylSpin 6s linear infinite;
+  animation-play-state: paused;
+}
+
+.song-detail-art[data-playing='true'] .song-detail-vinyl-spin {
+  animation-play-state: running;
+}
+
+.song-detail-vinyl-label {
+  fill: var(--dog-accent-strong, #b80a2a);
+}
+
+.song-detail-vinyl-surface {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  border-radius: inherit;
+}
+
+.song-detail-vinyl-surface::after {
+  position: absolute;
+  inset: 1.5%;
+  border-radius: inherit;
+  background: conic-gradient(from 25deg, transparent 4%, rgb(224 210 235 / 14%) 13%, transparent 25% 52%, rgb(222 206 230 / 9%) 62%, transparent 74%);
+  content: '';
+}
+
+.song-detail-tonearm {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 2px 3px rgb(18 13 14 / 48%));
+  pointer-events: none;
+}
+
+.song-detail-tonearm-swing {
+  transform-origin: 0 0;
+  transform: rotate(-40deg);
+  transition: transform 390ms cubic-bezier(.28, .74, .25, 1) 65ms;
+}
+
+.song-detail-tonearm-lift {
+  transform-origin: 0 0;
+  transform: scaleY(.94);
+  transition: transform 135ms ease-out;
+}
+
+.song-detail-art[data-playing='true'] .song-detail-tonearm-swing {
+  transform: rotate(0deg);
+  transition-delay: 0ms;
+}
+
+.song-detail-art[data-playing='true'] .song-detail-tonearm-lift {
+  transform: scaleY(1);
+  transition-delay: 285ms;
+}
+
+.song-detail-title {
+  font-size: clamp(1.25rem, 3.3cqw, 2rem);
+}
+
+.song-detail-play-button {
+  width: clamp(44px, 10cqh, 60px);
+  height: clamp(44px, 10cqh, 60px);
+}
+
+.song-detail-top-button {
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+.song-detail-mv-toggle {
+  border: 1px solid var(--detail-border);
+  color: inherit;
+  white-space: nowrap;
+}
+
+.song-detail-mv-toggle[aria-pressed='true'] {
+  color: var(--detail-accent);
+}
+
+.song-detail[data-mv-visible='true'] .song-detail-top-button {
+  border-color: var(--detail-border);
+  background: rgb(12 15 23 / 60%);
+  color: #fff;
+}
+
+.song-detail[data-mv-visible='true'] .song-detail-top-button:hover {
+  background: rgb(12 15 23 / 85%);
+}
+
+.song-detail-top-button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.song-detail-reading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--detail-border);
+  border-radius: 20px;
+  background: var(--detail-panel);
+}
+
+.song-detail-tabs {
+  flex: none;
+  padding: clamp(10px, 1.9cqw, 18px);
+  border-bottom: 1px solid var(--detail-border);
+}
+
+.song-detail-content {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  padding: clamp(10px, 1.9cqw, 18px);
+  overflow-wrap: anywhere;
+}
+
+.song-detail-wiki {
+  border-color: var(--detail-border);
+  background: var(--detail-wiki);
+}
+
+.song-detail-active-line {
+  color: var(--detail-accent);
+}
+
+@container (max-width: 540px) {
+  .song-detail-columns {
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .song-detail-player {
+    overflow: visible;
+  }
+
+  .song-detail-player-body {
+    margin: 12px auto;
+  }
+
+  .song-detail-reading {
+    margin-block-start: 10px;
+  }
+
+  .song-detail-content {
+    overflow: visible;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .song-detail-mv,
+  .song-detail-tonearm-swing,
+  .song-detail-tonearm-lift,
+  .song-detail-top-button {
+    transition: none;
+  }
+
+  .song-detail-art[data-playing='true'] .song-detail-vinyl-spin {
+    animation: none;
+  }
+}

@@ -68,8 +68,8 @@ export const getMusicUrl = async (
   return request.get<{ data?: MusicUrlItem[] }>('/song/url/v1', options);
 };
 
-export const getMusicDetail = (ids: Array<number>) => {
-  return request.get('/song/detail', { params: { ids: ids.join(',') } });
+export const getMusicDetail = (ids: Array<number>, config?: ApiRequestConfig) => {
+  return request.get('/song/detail', { ...config, params: { ids: ids.join(',') } });
 };
 
 export const getMusicLrc = async (id: number) => {

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getQrKey, createQr, checkQr, loginByCellphone, loginByCaptcha, loginByEmail, sendCaptcha, registerAnonymous } from '@shared'
 import { useAuthStore } from '@/store/authStore'
+import { useIsActive } from '@/components/layout/KeepAlive'
 import { QrCode, Smartphone, Mail, ArrowLeft, Loader2, UserX, Cookie } from 'lucide-react'
 
 type LoginTab = 'qr' | 'email' | 'phone' | 'cookie'
@@ -18,12 +19,12 @@ function formatLoginError(errData?: { message?: string; msg?: string; code?: num
 export default function LoginPage() {
   const navigate = useNavigate()
   const login = useAuthStore((s) => s.login)
+  const isActive = useIsActive()
   const [tab, setTab] = useState<LoginTab>('qr')
 
   // QR state
   const [qrImg, setQrImg] = useState('')
-  const qrKeyRef = useRef('')
-  const qrCheckingRef = useRef(false)
+  const qrRequest = useRef<AbortController | null>(null)
   const [qrStatus, setQrStatus] = useState<'waiting' | 'scanned' | 'expired' | 'loading'>('loading')
   const qrTimer = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -47,43 +48,57 @@ export default function LoginPage() {
 
   // ─── QR Login ───
   const startQrLogin = useCallback(async () => {
+    qrRequest.current?.abort()
+    if (qrTimer.current) clearInterval(qrTimer.current)
+    const controller = new AbortController()
+    qrRequest.current = controller
+    const { signal } = controller
+    let checking = false
+    let noCookie = false
+
     try {
       setQrStatus('loading')
       setError('')
-      const keyRes = await getQrKey()
+      const keyRes = await getQrKey(signal)
+      if (signal.aborted) return
       const unikey = keyRes?.data?.data?.unikey
       if (!unikey) {
         setError('获取二维码失败，请检查网络')
         setQrStatus('expired')
         return
       }
-      qrKeyRef.current = unikey
-
-      const imgRes = await createQr(unikey)
-      setQrImg(imgRes?.data?.data?.qrimg || '')
+      const imgRes = await createQr(unikey, signal)
+      if (signal.aborted) return
+      const image = imgRes?.data?.data?.qrimg
+      if (!image) throw new Error('二维码图片为空')
+      setQrImg(image)
       setQrStatus('waiting')
 
       if (qrTimer.current) clearInterval(qrTimer.current)
       const startTime = Date.now()
       qrTimer.current = setInterval(async () => {
-        if (qrCheckingRef.current) return
+        if (signal.aborted || checking) return
         if (Date.now() - startTime > 300000) {
           setQrStatus('expired')
           if (qrTimer.current) clearInterval(qrTimer.current)
           return
         }
-        qrCheckingRef.current = true
+        checking = true
         try {
           let checkRes
           try {
-            checkRes = await checkQr(unikey)
+            checkRes = await checkQr(unikey, noCookie, signal)
           } catch (error: unknown) {
             const status = (error as { response?: { status?: number; data?: { code?: number } } })?.response
-            if (status?.status !== 502 && status?.data?.code !== 502) throw error
-            checkRes = await checkQr(unikey, true)
+            if (signal.aborted || noCookie || (status?.status !== 502 && status?.data?.code !== 502)) throw error
+            noCookie = true
+            checkRes = await checkQr(unikey, noCookie, signal)
           }
+          if (signal.aborted) return
           const code = checkRes?.data?.code
-          if (code === 800) {
+          if (code === 502 && !noCookie) {
+            noCookie = true
+          } else if (code === 800) {
             setQrStatus('expired')
             if (qrTimer.current) clearInterval(qrTimer.current)
           } else if (code === 801) {
@@ -95,35 +110,42 @@ export default function LoginPage() {
             // 803 状态码下会返回 cookies
             const cookie = checkRes?.data?.cookie
             if (cookie) {
-              await login(cookie, 'qr')
-              navigate(-1)
+              try {
+                await login(cookie, 'qr')
+                if (!signal.aborted) navigate(-1)
+              } catch {
+                if (!signal.aborted) {
+                  setQrStatus('expired')
+                  setError('扫码已确认，但登录状态验证失败，请刷新二维码后重试')
+                }
+              }
             } else {
+              setQrStatus('expired')
               setError('登录成功但未获取到凭证，请刷新二维码后重试')
             }
           }
         } catch {
           // QR check polling error - ignore and retry
         } finally {
-          qrCheckingRef.current = false
+          checking = false
         }
       }, 3000)
     } catch {
-      setQrStatus('expired')
+      if (!signal.aborted) {
+        setQrStatus('expired')
+        setError('获取二维码失败，请检查网络')
+      }
     }
   }, [login, navigate])
 
   useEffect(() => {
-    if (tab === 'qr') {
-      const run = async () => { await startQrLogin() }
-      run()
-    } else {
-      if (qrTimer.current) clearInterval(qrTimer.current)
-    }
+    if (tab !== 'qr' || !isActive) return
+    void startQrLogin()
     return () => {
+      qrRequest.current?.abort()
       if (qrTimer.current) clearInterval(qrTimer.current)
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab])
+  }, [isActive, startQrLogin, tab])
 
   // ─── Countdown ───
   useEffect(() => {
