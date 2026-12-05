@@ -1,9 +1,8 @@
 import { memo, useEffect, useState, useId, useRef } from 'react'
 import { useNavigate, useLocation, useParams } from 'react-router-dom'
-import { useBackNavigation } from '@/hooks/useBackNavigation'
 import { useSongBackgroundMv } from '@/hooks/useSongBackgroundMv'
 import { usePlayerStore, usePlaylistStore, getMusicDetail, getMusicLrc, getSimiSong, getMusicUrl, getNewComment, getSongWiki, getSongCreators, getSongDynamicCover, getSongChorus, getSongCopyrightRcmd, getSongRedCount, getFirstListenInfo, parseLyric as parseApiLyric } from '@shared'
-import { Play, Pause, SkipBack, SkipForward, Heart, ArrowLeft, MessageCircle, Music, Disc3, Download, BookOpen, Film } from 'lucide-react'
+import { Play, Pause, SkipBack, SkipForward, Heart, MessageCircle, Music, Disc3, Download, BookOpen, Film } from 'lucide-react'
 import { togglePlay, playSong, seekTo } from '@/services/audioService'
 import { toggleFavorite } from '@/store/favoritesStore'
 import { useIsFavorite } from '@/hooks/useFavorites'
@@ -474,9 +473,6 @@ export default function SongDetailPage() {
     setTab(nextTab === 'comments' || nextTab === 'similar' ? nextTab : 'lyrics')
   }, [location.search])
 
-  // 智能返回：有历史则返回，否则跳转到首页
-  const handleBack = useBackNavigation()
-
   useEffect(() => {
     if (!songId) return
     let cancelled = false
@@ -652,11 +648,7 @@ export default function SongDetailPage() {
 
       <div className="song-detail-columns">
         <section className="song-detail-player" aria-label="歌曲播放器">
-          {/* ── 顶部栏：返回 + 操作 ── */}
-          <div className="song-detail-toolbar flex items-center justify-between gap-2">
-            <button onClick={handleBack} className="song-detail-top-button flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-medium text-gray-600 dark:text-white/75 hover:text-[#e60026] dark:hover:text-white">
-              <ArrowLeft className="w-4 h-4" /> 返回
-            </button>
+          <div className="song-detail-toolbar flex justify-end">
             <div className="flex items-center gap-2">
               {backgroundMv.canToggle && (
                 <button

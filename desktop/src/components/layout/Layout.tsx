@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow, LogicalSize, LogicalPosition } from '@tauri-apps/api/window'
 import { useGlobalShortcuts } from '@/hooks/useGlobalShortcuts'
 import { usePageScroll } from '@/hooks/usePageScroll'
+import { useBackNavigation } from '@/hooks/useBackNavigation'
 import { togglePlay } from '@/services/audioService'
 import { useContextMenu, hideContextMenu } from '@/hooks/useContextMenu'
-import { useLocation } from 'react-router-dom'
+import { matchPath, useLocation } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import PlayerBar from './PlayerBar'
 import TitleBar from './TitleBar'
@@ -37,11 +38,38 @@ export default function Layout({ children }: { children: ReactNode }) {
   useGlobalShortcuts()
   const { menu } = useContextMenu()
   const location = useLocation()
+  const isSongDetail = Boolean(matchPath('/song/:id', location.pathname))
+  const goBack = useBackNavigation()
   useEffect(() => { hideContextMenu() }, [location.key])
   const [isMiniPlayer, setIsMiniPlayer] = useState(false)
   const { mainRef, contentRef } = usePageScroll(isMiniPlayer)
+  const detailExit = useRef<Animation | null>(null)
   const [taskbarDocked, setTaskbarDocked] = useState(false)
   const savedWindowState = useRef<SavedWindowState | null>(null)
+
+  useLayoutEffect(() => () => {
+    detailExit.current?.cancel()
+    detailExit.current = null
+  }, [location.key, isMiniPlayer])
+
+  const closeSongDetail = async () => {
+    if (detailExit.current) return
+    const main = mainRef.current
+    if (!main?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      goBack()
+      return
+    }
+
+    const { opacity, transform } = getComputedStyle(main)
+    const animation = main.animate([{ opacity, transform }, { opacity: 0, transform: 'translateY(24px)' }], {
+      duration: 180,
+      easing: 'cubic-bezier(.4, 0, 1, 1)',
+      fill: 'forwards',
+    })
+    detailExit.current = animation
+    await animation.finished.catch(() => {})
+    if (detailExit.current === animation) goBack()
+  }
 
   useEffect(() => {
     if (!isTauri()) return
@@ -217,7 +245,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="dog-app-shell relative flex flex-col h-full bg-white dark:bg-[#1a1a1a] text-gray-900 dark:text-white overflow-hidden">
+    <div className="dog-app-shell relative flex flex-col h-full bg-white dark:bg-[#1a1a1a] text-gray-900 dark:text-white overflow-hidden"
+      data-song-detail={isSongDetail || undefined}>
       {/* Atmosphere layers — only visible under dog-theme via CSS */}
       <div className="dog-ambiance" aria-hidden>
         <span className="dog-blob dog-blob-a" />
@@ -226,7 +255,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         <span className="dog-vignette" />
         <span className="dog-dust" />
       </div>
-      <TitleBar />
+      <TitleBar onCloseSongDetail={isSongDetail ? closeSongDetail : undefined} />
       <div className="relative z-[1] flex flex-1 overflow-hidden min-h-0">
         <Sidebar />
         <main ref={mainRef} className="dog-main flex-1 overflow-y-auto p-6 pb-24 relative [scrollbar-gutter:stable]"
@@ -241,7 +270,8 @@ export default function Layout({ children }: { children: ReactNode }) {
       </div>
       <PlaylistDrawer />
       <GlobalSearch />
-      <PlayerBar onMiniMode={toggleMini} miniDocked={taskbarDocked || isMiniPlayer} />
+      <PlayerBar onCloseSongDetail={isSongDetail ? closeSongDetail : undefined}
+        onMiniMode={toggleMini} miniDocked={taskbarDocked || isMiniPlayer} />
       <FloatingLyrics />
       <ToastContainer />
       <DownloadProgressToast />

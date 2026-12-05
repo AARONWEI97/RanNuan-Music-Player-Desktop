@@ -1,5 +1,4 @@
-import { useNavigate, useLocation } from 'react-router-dom'
-import { useBackNavigation } from '@/hooks/useBackNavigation'
+import { useNavigate } from 'react-router-dom'
 import { usePlayerStore, usePlaylistStore, useSettingsStore } from '@shared'
 import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Repeat, Shuffle, ListMusic, Mic2, PanelBottom, Gauge, Heart, Loader2, PawPrint } from 'lucide-react'
 import { togglePlay, playSong, seekTo, setVolume, setPlaybackRate } from '@/services/audioService'
@@ -21,13 +20,12 @@ function fmtMs(ms: number) {
 
 interface PlayerBarProps {
   onMiniMode?: () => void
+  onCloseSongDetail?: () => void
   miniDocked?: boolean
 }
 
-export default function PlayerBar({ onMiniMode, miniDocked = false }: PlayerBarProps) {
+export default function PlayerBar({ onMiniMode, onCloseSongDetail, miniDocked = false }: PlayerBarProps) {
   const navigate = useNavigate()
-  const location = useLocation()
-  const goBack = useBackNavigation()
   const theme = useSettingsStore((s) => s.theme)
   const isDogTheme = theme === 'dog-light' || theme === 'dog-dark'
   const { playMusic, isPlay, currentProgress, duration, volume, isMuted, isLoading, playbackRate } = usePlayerStore()
@@ -160,12 +158,8 @@ export default function PlayerBar({ onMiniMode, miniDocked = false }: PlayerBarP
           className="flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer group"
           onClick={() => {
             if (!playMusic?.id) return
-            // 已在歌曲详情页时，点击封面关闭详情页；切歌后路由 id 可能还没同步，不能只按当前歌曲 id 判断。
-            if (/^\/song\/\d+/.test(location.pathname)) {
-              goBack()
-            } else {
-              navigate(`/song/${playMusic.id}`)
-            }
+            if (onCloseSongDetail) onCloseSongDetail()
+            else navigate(`/song/${playMusic.id}`)
           }}
         >
           {/* cover */}

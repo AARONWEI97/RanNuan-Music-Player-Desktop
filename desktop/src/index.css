@@ -772,7 +772,7 @@ html.dog-theme .dog-sidebar {
     8px 0 28px color-mix(in srgb, var(--dog-ink) 4%, transparent);
 }
 
-html.dog-theme .dog-player-bar {
+html.dog-theme .dog-app-shell:not([data-song-detail]) > .dog-player-bar {
   position: relative;
   z-index: 2;
   background: var(--dog-glass) !important;
@@ -856,6 +856,86 @@ html.dog-theme .dog-app-shell [class~="from-[#e60026]"] {
 .dog-main > :not(.dog-corner-pet):not(.universe-page) {
   position: relative;
   z-index: 1;
+}
+
+.dog-app-shell[data-song-detail] {
+  --song-detail-titlebar-height: 36px;
+  --song-detail-playerbar-height: 64px;
+  --song-detail-top-shade: rgb(255 255 255 / 62%);
+  --song-detail-control: #302c35;
+  --song-detail-control-hover: rgb(32 24 30 / 9%);
+  --song-detail-bar-shade: rgb(252 250 248 / 88%);
+  --song-detail-bar-border: rgb(26 22 22 / 12%);
+}
+
+html.dark .dog-app-shell[data-song-detail],
+.dog-app-shell[data-song-detail]:has(.song-detail[data-mv-visible='true']) {
+  --song-detail-top-shade: rgb(12 14 19 / 73%);
+  --song-detail-control: rgb(255 255 255 / 90%);
+  --song-detail-control-hover: rgb(255 255 255 / 14%);
+}
+
+html.dark .dog-app-shell[data-song-detail] {
+  --song-detail-bar-shade: rgb(20 20 24 / 82%);
+  --song-detail-bar-border: rgb(255 255 255 / 14%);
+}
+
+.dog-app-shell[data-song-detail] :is(.dog-sidebar, .dog-ambiance, .dog-corner-pet) {
+  display: none;
+}
+
+.dog-app-shell[data-song-detail] .dog-main {
+  padding: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dog-app-shell[data-song-detail] .dog-main {
+    animation: song-detail-enter 240ms cubic-bezier(.2, .75, .3, 1);
+  }
+}
+
+@keyframes song-detail-enter {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: none; }
+}
+
+.dog-app-shell[data-song-detail] .route-content {
+  height: 100%;
+}
+
+.song-detail-titlebar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  height: var(--song-detail-titlebar-height);
+  color: var(--song-detail-control);
+  background: linear-gradient(var(--song-detail-top-shade), transparent);
+}
+
+.song-detail-titlebar .dog-win-btn {
+  color: inherit;
+}
+
+.song-detail-titlebar .dog-win-btn:not(.dog-win-close):hover,
+.song-detail-exit:hover {
+  color: inherit;
+  background: var(--song-detail-control-hover);
+}
+
+.song-detail-titlebar .dog-win-close:hover {
+  color: #fff;
+}
+
+.dog-app-shell[data-song-detail] > .dog-player-bar {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  height: var(--song-detail-playerbar-height);
+  border-color: var(--song-detail-bar-border);
+  background: var(--song-detail-bar-shade);
+  backdrop-filter: none;
 }
 
 .route-content:has(> .universe-slot),

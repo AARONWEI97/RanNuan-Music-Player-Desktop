@@ -151,7 +151,7 @@ const CommentItem = memo(function CommentItem({
           </button>
           {/* floor view (only main comments, not floor replies) */}
           {!isFloor && (c.showFloorCount || 0) > 0 && (
-            <button onClick={() => onViewFloor(c)} className="text-[11px] text-gray-400 hover:text-[#e60026] transition-colors">
+            <button data-floor-toggle onClick={() => onViewFloor(c)} className="text-[11px] text-gray-400 hover:text-[#e60026] transition-colors">
               查看 {c.showFloorCount} 条回复
             </button>
           )}
@@ -260,9 +260,6 @@ export default function CommentSection({
       const next = { ...prev }
       delete next[commentId]
       return next
-    })
-    requestAnimationFrame(() => {
-      commentRefs.current[commentId]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
   }, [])
 
@@ -611,7 +608,13 @@ export default function CommentSection({
                           </button>
                         )}
                         {floorState.loaded && (
-                          <button onClick={() => handleViewFloor(c)}
+                          <button onClick={event => {
+                            if (document.activeElement === event.currentTarget) {
+                              commentRefs.current[c.commentId]?.querySelector<HTMLButtonElement>('[data-floor-toggle]')
+                                ?.focus({ preventScroll: true })
+                            }
+                            void handleViewFloor(c)
+                          }}
                             disabled={floorState.collapsing}
                             className="w-full py-1.5 text-[10px] text-gray-400 hover:text-[#e60026] transition-colors flex items-center justify-center gap-1 disabled:opacity-40">
                             <ChevronUp className="w-3 h-3" /> 收起回复
