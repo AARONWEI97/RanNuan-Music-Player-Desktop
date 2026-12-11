@@ -1,12 +1,13 @@
 import { memo, useCallback, useState } from 'react'
 import type { SongResult } from '@shared'
 import { thumbUrl } from '@/utils/image'
-import { usePlaylistStore } from '@shared'
+import { usePlayerStore, usePlaylistStore } from '@shared'
 import { toggleFavorite } from '@/store/favoritesStore'
 import { useIsFavorite } from '@/hooks/useFavorites'
 import { useSongMenu } from '@/hooks/useSongMenu'
 import { playSong } from '@/services/audioService'
 import { SongMetadata } from './MusicLinks'
+import PlayingIndicator from './PlayingIndicator'
 import { showToast } from '@/utils/toast'
 import { ListPlus, Heart, MoreHorizontal } from 'lucide-react'
 
@@ -42,6 +43,10 @@ const SongRow = memo(function SongRow({
   onReparse,
 }: SongRowProps) {
   const addToNextPlay = usePlaylistStore((s) => s.addToNextPlay)
+  const playbackState = usePlayerStore((state) => {
+    if (song?.id == null || state.playMusic?.id == null || String(state.playMusic.id) !== String(song.id)) return null
+    return state.isPlay && !state.isLoading
+  })
   const fav = useIsFavorite(song?.id)
   const openSongMenu = useSongMenu()
 
@@ -95,8 +100,10 @@ const SongRow = memo(function SongRow({
       onClick={onPlay || (() => { void playSong(song) })}
       onContextMenu={openMenu}
     >
-      {showIndex && (
-        <span className="text-xs text-gray-400 w-5 text-center select-none">{index + 1}</span>
+      {(showIndex || playbackState !== null) && (
+        <span className="grid w-5 flex-shrink-0 place-items-center text-xs text-gray-400 select-none">
+          {playbackState === null ? index + 1 : <PlayingIndicator isPlaying={playbackState} />}
+        </span>
       )}
       {showPic && (
         <div className="w-10 h-10 rounded bg-gray-200 dark:bg-gray-700 overflow-hidden flex-shrink-0">

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useMemo, useState, useCallback } from 'react'
-import { usePlaylistStore, type SongResult } from '@shared'
-import { X, Play, Music, Trash2, Heart, MoreHorizontal } from 'lucide-react'
+import { usePlayerStore, usePlaylistStore, type SongResult } from '@shared'
+import { X, Music, Trash2, Heart, MoreHorizontal } from 'lucide-react'
 import { playSong } from '@/services/audioService'
 import { thumbUrl } from '@/utils/image'
 import { isFavorite, toggleFavorite } from '@/store/favoritesStore'
@@ -8,6 +8,7 @@ import { useFavorites } from '@/hooks/useFavorites'
 import { useSongMenu } from '@/hooks/useSongMenu'
 import { hideContextMenu } from '@/hooks/useContextMenu'
 import { SongMetadata } from '@/components/common/MusicLinks'
+import PlayingIndicator from '@/components/common/PlayingIndicator'
 import { showToast } from '@/utils/toast'
 
 export default function PlaylistDrawer() {
@@ -17,6 +18,8 @@ export default function PlaylistDrawer() {
     removeFromPlayList, setPlayListIndex,
     clearPlayAll,
   } = usePlaylistStore()
+  const playingId = usePlayerStore((state) => state.playMusic?.id)
+  const isPlaying = usePlayerStore((state) => state.isPlay && !state.isLoading)
 
   const listRef = useRef<HTMLDivElement>(null)
   useFavorites()
@@ -136,7 +139,7 @@ export default function PlaylistDrawer() {
             </div>
           ) : (
             displayList.map((song: SongResult, vi: number) => {
-              const isCurrent = vi === playListIndex
+              const isCurrent = vi === playListIndex && playingId != null && String(song.id) === String(playingId)
               const isNextQueue = vi > playListIndex && vi <= playListIndex + playNextQueue.length
               // 在 playList 中的真实索引
               const realIdx = vi <= playListIndex ? vi : vi - playNextQueue.length
@@ -166,10 +169,8 @@ export default function PlaylistDrawer() {
                   onContextMenu={openMenu}
                 >
                   {/* 序号 */}
-                  <span className={`w-5 text-center text-[11px] font-medium flex-shrink-0 ${
-                    isCurrent ? 'text-[#e60026]' : 'text-gray-400'
-                  }`}>
-                    {isCurrent ? <Play className="w-3.5 h-3.5 fill-current" /> : realIdx + 1}
+                  <span className="grid w-5 flex-shrink-0 place-items-center text-[11px] font-medium text-gray-400">
+                    {isCurrent ? <PlayingIndicator isPlaying={isPlaying} /> : realIdx + 1}
                   </span>
 
                   {/* 封面 */}

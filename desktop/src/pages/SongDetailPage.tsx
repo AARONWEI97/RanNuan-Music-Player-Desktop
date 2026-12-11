@@ -1,4 +1,4 @@
-import { memo, useEffect, useState, useId, useRef } from 'react'
+import { memo, useEffect, useState, useId, useRef, type RefObject } from 'react'
 import { useNavigate, useLocation, useParams } from 'react-router-dom'
 import { useSongBackgroundMv } from '@/hooks/useSongBackgroundMv'
 import { usePlayerStore, usePlaylistStore, getMusicDetail, getMusicLrc, getSimiSong, getMusicUrl, getNewComment, getSongWiki, getSongCreators, getSongDynamicCover, getSongChorus, getSongCopyrightRcmd, getSongRedCount, getFirstListenInfo, parseLyric as parseApiLyric } from '@shared'
@@ -9,6 +9,7 @@ import { useIsFavorite } from '@/hooks/useFavorites'
 import { ArtistLinks, AlbumLink } from '@/components/common/MusicLinks'
 import { getSongAlbum, getSongArtists, hasMusicId } from '@/utils/songMetadata'
 import SongRow from '@/components/common/SongRow'
+import PlayModeButton from '@/components/player/PlayModeButton'
 import CommentSection from '@/components/common/CommentSection'
 import { coverUrl, optimizeImgUrl } from '@/utils/image'
 import { showToast } from '@/utils/toast'
@@ -376,14 +377,36 @@ const SongTimeline = memo(function SongTimeline({ duration, isCurrentSong }: { d
   )
 })
 
-const SongLyrics = memo(function SongLyrics({ lyrics, isCurrentSong }: { lyrics: ILyricText[]; isCurrentSong: boolean }) {
-  const currentLyricIdx = usePlayerStore(state => lyrics.findIndex((l, i) => {
-    const currentProgress = isCurrentSong ? state.currentProgress : 0
-    const next = lyrics[i + 1]
-    const start = l.startTime || 0
-    const nextStart = next?.startTime || 0
-    return currentProgress >= start && (!next || currentProgress < nextStart)
-  }))
+const SongLyrics = memo(function SongLyrics({ lyrics, isCurrentSong, scrollRef }: {
+  lyrics: ILyricText[]
+  isCurrentSong: boolean
+  scrollRef: RefObject<HTMLDivElement | null>
+}) {
+  const activeLineRef = useRef<HTMLDivElement>(null)
+  const currentLyricIdx = usePlayerStore(state => isCurrentSong
+    ? lyrics.findLastIndex(line => (line.startTime ?? 0) <= state.currentProgress)
+    : -1)
+
+  useEffect(() => {
+    const panel = scrollRef.current
+    if (!isCurrentSong || !panel || lyrics.length === 0) return
+
+    const frame = requestAnimationFrame(() => {
+      const line = activeLineRef.current
+      const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+      if (!line) {
+        panel.scrollTo({ top: 0, behavior })
+        return
+      }
+
+      const lineRect = line.getBoundingClientRect()
+      const panelRect = panel.getBoundingClientRect()
+      const centerOffset = (panel.clientHeight - lineRect.height) / 2
+      panel.scrollTo({ top: panel.scrollTop + lineRect.top - panelRect.top - centerOffset, behavior })
+    })
+
+    return () => cancelAnimationFrame(frame)
+  }, [currentLyricIdx, isCurrentSong, lyrics, scrollRef])
 
   return (
     lyrics.length === 0 ? (
@@ -398,13 +421,14 @@ const SongLyrics = memo(function SongLyrics({ lyrics, isCurrentSong }: { lyrics:
           const isActive = i === currentLyricIdx
           return (
             <div key={i}
-              className={`cursor-pointer transition-all duration-300 px-3 rounded ${
+              ref={isActive ? activeLineRef : undefined}
+              aria-current={isActive || undefined}
+              className={`cursor-pointer transition-colors motion-reduce:transition-none duration-300 px-3 rounded ${
                 isActive
-                  ? 'song-detail-active-line font-bold text-lg'
-                  : 'text-gray-600 dark:text-gray-300 text-sm hover:opacity-100'
+                  ? 'song-detail-active-line text-lg font-bold'
+                  : 'text-gray-600 dark:text-gray-300 text-sm'
               }`}
-              onClick={() => { if (isCurrentSong) seekTo(l.startTime || 0) }}
-              style={{ transformOrigin: 'left center' }}>
+              onClick={() => { if (isCurrentSong) seekTo(l.startTime ?? 0) }}>
               <p>{l.text}</p>
               {(l.trText || l.romaText) && (
                 <div className={`mt-1 space-y-0.5 ${isActive ? 'text-[13px] font-medium opacity-85' : 'text-xs text-gray-500 dark:text-gray-400'}`}>
@@ -719,10 +743,10 @@ export default function SongDetailPage() {
 
             {/* ── 播放控制 + 收藏 ── */}
             <div className="flex items-center justify-center gap-4 sm:gap-6 w-full">
-              <button onClick={() => { const s = usePlaylistStore.getState(); s.setPlayMode(s.playMode === 2 ? 0 : 2) }}
-                className="p-1 text-gray-400 hover:text-[#e60026] transition-colors" title="单曲循环">
-                <span className="text-[10px] font-bold">·</span>
-              </button>
+              <PlayModeButton
+                className="song-detail-mode-button grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors"
+                iconClassName="h-5 w-5"
+              />
               <button onClick={handlePrev} aria-label="上一首" className="p-1 text-gray-500 dark:text-gray-300 hover:text-[#e60026] transition-colors">
                 <SkipBack className="w-6 h-6" />
               </button>
@@ -844,7 +868,7 @@ export default function SongDetailPage() {
               </section>
             )}
 
-            {tab === 'lyrics' && <SongLyrics lyrics={lyrics} isCurrentSong={isCurrentSong} />}
+            {tab === 'lyrics' && <SongLyrics lyrics={lyrics} isCurrentSong={isCurrentSong} scrollRef={contentScrollRef} />}
 
             {tab === 'comments' && songId && (
               <CommentSection resourceId={Number(songId)} resourceType="song" onTotalChange={setCommentTotal} />

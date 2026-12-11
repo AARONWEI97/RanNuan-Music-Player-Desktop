@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { usePlayerStore, usePlaylistStore, useSettingsStore } from '@shared'
-import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Repeat, Shuffle, ListMusic, Mic2, PanelBottom, Gauge, Heart, Loader2, PawPrint } from 'lucide-react'
+import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, ListMusic, Mic2, PanelBottom, Gauge, Heart, Loader2, PawPrint } from 'lucide-react'
 import { togglePlay, playSong, seekTo, setVolume, setPlaybackRate } from '@/services/audioService'
 import { useRef, useCallback, useState, useEffect } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
@@ -10,6 +10,7 @@ import { SongMetadata } from '@/components/common/MusicLinks'
 import { thumbUrl } from '@/utils/image'
 import { showToast } from '@/utils/toast'
 import SourceSelector from '@/components/player/SourceSelector'
+import PlayModeButton from '@/components/player/PlayModeButton'
 import { toggleLyricsWindow, isLyricsWindowOpen } from '@/services/playerBridge'
 
 function fmtMs(ms: number) {
@@ -29,7 +30,7 @@ export default function PlayerBar({ onMiniMode, onCloseSongDetail, miniDocked = 
   const theme = useSettingsStore((s) => s.theme)
   const isDogTheme = theme === 'dog-light' || theme === 'dog-dark'
   const { playMusic, isPlay, currentProgress, duration, volume, isMuted, isLoading, playbackRate } = usePlayerStore()
-  const { playMode, setPlayMode, prevPlay, nextPlay, getCurrentSong, setShowPlaylistDrawer, playList } = usePlaylistStore()
+  const { prevPlay, nextPlay, getCurrentSong, setShowPlaylistDrawer, playList } = usePlaylistStore()
   const dragging = useRef(false)
   const volumeDragging = useRef(false)
 
@@ -206,17 +207,10 @@ export default function PlayerBar({ onMiniMode, onCloseSongDetail, miniDocked = 
         {/* controls row */}
         <div className="flex items-center gap-1.5">
           {/* mode */}
-          <button onClick={() => setPlayMode((playMode + 1) % 3)} title={['列表循环','单曲循环','随机'][playMode]}
-            className={`p-1.5 rounded-lg transition-all duration-200 ${
-              playMode === 0 ? 'text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300' : 'text-[#e60026]'
-            } ${playMode === 2 ? 'rotate-0' : ''}`}>
-            {playMode === 1 ? (
-              <span className="relative">
-                <Repeat className="w-[18px] h-[18px]" />
-                <span className="absolute -top-1 -right-1 text-[7px] font-black">1</span>
-              </span>
-            ) : playMode === 2 ? <Shuffle className="w-[18px] h-[18px]" /> : <Repeat className="w-[18px] h-[18px]" />}
-          </button>
+          <PlayModeButton
+            className="p-1.5 rounded-lg text-gray-500 dark:text-gray-500 hover:text-[#e60026] transition-colors"
+            iconClassName="w-[18px] h-[18px]"
+          />
 
           <button onClick={() => { prevPlay(); const s = getCurrentSong(); if (s) playSong(s) }}
             className="p-1.5 text-gray-500 dark:text-gray-400 hover:text-[#e60026] transition-colors rounded-lg hover:bg-gray-100 dark:hover:bg-white/[0.04]">

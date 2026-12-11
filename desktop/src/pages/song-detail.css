@@ -267,6 +267,21 @@
   color: var(--detail-accent);
 }
 
+.song-detail-mode-button {
+  border: 1px solid var(--detail-border);
+  color: var(--detail-accent);
+  background: var(--detail-panel);
+}
+
+.song-detail-mode-button:hover {
+  border-color: currentColor;
+}
+
+.song-detail-mode-button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
 @container song-detail (max-width: 540px) {
   .song-detail-columns {
     display: block;
@@ -284,10 +299,7 @@
 
   .song-detail-reading {
     margin-block-start: 10px;
-  }
-
-  .song-detail-content {
-    overflow: visible;
+    max-height: min(100%, 34rem);
   }
 }
 
