@@ -1,6 +1,7 @@
 import { useMemo, useState, useCallback, useEffect, useRef, useSyncExternalStore, memo } from 'react';
 import { useThree, useFrame } from '@react-three/fiber';
-import { OrbitControls } from '@react-three/drei';
+import type { Visit, PlanetAnchor } from './PlanetFlight';
+import UniverseIntro from './UniverseIntro';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import type { BloomEffect } from 'postprocessing';
 import * as THREE from 'three';
@@ -8,9 +9,8 @@ import type { Photo } from '../../types';
 import { getPerformanceConfig, type PerformanceConfig } from '../../utils/performance';
 import { getBeatEnergy } from '../../services/beatEnergy';
 import { REAL_STARS, CONSTELLATIONS, CONSTELLATION_POSITIONS, type ConstellationKey } from './constants';
-import { createPlanetOrbit, usedBeltIndexes } from './kepler';
+import { usedBeltIndexes } from './kepler';
 import Sun from './Sun';
-import PhotoPlanet from './PhotoPlanet';
 import OrbitRing from './OrbitRing';
 import BackgroundStar from './BackgroundStar';
 import SpiralGalaxy from './SpiralGalaxy';
@@ -27,14 +27,11 @@ import SupernovaEvents from './SupernovaEvents';
 import { ConstellationPattern, ConstellationTextureLoader } from './ConstellationPattern';
 import AsteroidBelt from './AsteroidBelt';
 import Nebula from './Nebula';
-import DistantPlanetParticles from './DistantPlanetParticles';
-import SpiralArmView from './SpiralArmView';
+import PlanetField from './DistantPlanetParticles';
 import { useUiStore } from '../../store/modules/uiStore';
 
 export type ViewMode = 'solar' | 'spiral';
 
-const MAX_FULL_RENDER_PLANETS = 30;
-const VIRTUALIZE_DISTANCE = 160;
 // Bloom amplifies highlights. Particle size/opacity must keep the source image
 // unsaturated even when postprocessing is disabled (see tests/universe.html).
 const BLOOM_BASE_INTENSITY = 1.15;
@@ -84,6 +81,11 @@ const ScenePostProcessing = memo(() => {
 ScenePostProcessing.displayName = 'ScenePostProcessing';
 
 interface SceneProps {
+  visit?: Visit | null;
+  returning?: boolean;
+  onArrival?: (id: string) => void;
+  onRelease?: () => void;
+  onTakeover?: () => void;
   photos: Photo[];
   selectedPhotoId: string | null;
   onPhotoSelect: (id: string) => void;
@@ -95,6 +97,11 @@ interface SceneProps {
   performanceTier?: PerformanceConfig['tier'];
   compatibilityMode?: boolean;
   contextLost?: boolean;
+  duration?: number;
+  storageKey?: string;
+  onFinish?: () => void;
+  onQuality?: (direction: number) => void;
+  reduced?: boolean;
 }
 
 const Scene: React.FC<SceneProps> = memo(({
@@ -109,11 +116,12 @@ const Scene: React.FC<SceneProps> = memo(({
   performanceTier,
   compatibilityMode = false,
   contextLost = false,
+  visit = null, returning, onArrival, onRelease, onTakeover,
+  duration = 0, storageKey = 'ranran-camera', onFinish, onQuality, reduced,
 }) => {
-  const { camera } = useThree();
+  const anchor = useRef<PlanetAnchor>({ id: '', center: new THREE.Vector3(), radius: 1 });
   const settings = useUiStore((s) => s.settings);
   const [constellationTextures, setConstellationTextures] = useState<Record<ConstellationKey, THREE.Texture | null>>({} as Record<ConstellationKey, THREE.Texture | null>);
-  const [visiblePhotoIds, setVisiblePhotoIds] = useState<Set<string>>(new Set(photos.map((p) => p.id)));
   // 渐进挂载：后处理延迟一帧启用，避免首帧 GPU TDR
   const [enablePost, setEnablePost] = useState(false);
   useEffect(() => {
@@ -139,36 +147,6 @@ const Scene: React.FC<SceneProps> = memo(({
     void perfRevision;
     return getPerformanceConfig(performanceTier);
   }, [perfRevision, performanceTier]);
-  const shouldVirtualize = photos.length > MAX_FULL_RENDER_PLANETS;
-
-  useEffect(() => {
-    camera.position.set(0, 28, 78);
-    camera.lookAt(0, 6, -20);
-  }, [camera]);
-
-  useFrame(() => {
-    if (!shouldVirtualize) return;
-
-    const camPos = camera.position;
-    const next = new Set<string>();
-
-    photos.forEach((photo, index) => {
-      const orbit = createPlanetOrbit(index, photos.length);
-      const distance = Math.sqrt(camPos.x ** 2 + camPos.z ** 2 + (camPos.y * 0.4) ** 2);
-      if (Math.abs(distance - orbit.a) < VIRTUALIZE_DISTANCE || selectedPhotoId === photo.id) {
-        next.add(photo.id);
-      }
-    });
-
-    if (next.size !== visiblePhotoIds.size || [...next].some((id) => !visiblePhotoIds.has(id))) {
-      setVisiblePhotoIds(next);
-    }
-  });
-
-  const renderedPhotos = shouldVirtualize
-    ? photos.filter((photo) => visiblePhotoIds.has(photo.id) || selectedPhotoId === photo.id)
-    : photos;
-
   const handleTextureLoad = useCallback((key: ConstellationKey, texture: THREE.Texture | null) => {
     setConstellationTextures((prev) => ({
       ...prev,
@@ -180,23 +158,12 @@ const Scene: React.FC<SceneProps> = memo(({
   const intensity = Math.max(0, Math.min(2, settings.particleIntensity ?? 1));
   const starCount = Math.max(0, Math.round(perfConfig.starCount * intensity));
   const galaxyMultiplier = Math.max(0.05, perfConfig.galaxyParticleMultiplier * Math.max(0.2, intensity));
-  const themeBg = settings.theme?.backgroundColor || (isDark ? '#010208' : '#070814');
+  const themeBg = '#030612';
   const orbitColor = settings.theme?.primaryColor;
-
-  const distantPhotos = useMemo(() => {
-    if (!shouldVirtualize) return [];
-    return photos
-      .filter((p) => !visiblePhotoIds.has(p.id))
-      .map((p) => ({
-        id: p.id,
-        index: photos.indexOf(p),
-        totalPhotos: photos.length,
-      }));
-  }, [photos, shouldVirtualize, visiblePhotoIds]);
 
   return (
     <>
-      <color attach="background" args={[isDark ? themeBg : '#070814']} />
+      <color attach="background" args={[isDark ? themeBg : '#211727']} />
 
       <TwinklingStars count={compatibilityMode ? Math.min(starCount, 1800) : starCount} radius={480} depth={90} isDark={isDark} />
 
@@ -225,7 +192,7 @@ const Scene: React.FC<SceneProps> = memo(({
             constellation={constellation}
             position={CONSTELLATION_POSITIONS[constKey]}
             scale={1.5}
-            visible={selectedConstellation === null || selectedConstellation === constKey}
+            visible={selectedConstellation === constKey}
             isDark={isDark}
             photoTexture={constellationTextures[constKey] || undefined}
           />
@@ -277,56 +244,16 @@ const Scene: React.FC<SceneProps> = memo(({
             <OrbitRing key={beltIndex} beltIndex={beltIndex} isDark={isDark} color={orbitColor} />
           ))}
 
-          {renderedPhotos.map((photo) => {
-            const index = photos.indexOf(photo);
-            return (
-              <PhotoPlanet
-                key={photo.id}
-                photo={photo}
-                index={index}
-                totalPhotos={photos.length}
-                isSelected={selectedPhotoId === photo.id}
-                onSelect={() => onPhotoSelect(photo.id)}
-                isDark={isDark}
-              />
-            );
-          })}
-
-          {shouldVirtualize && distantPhotos.length > 0 && (
-            <DistantPlanetParticles
-              photos={distantPhotos}
-              onPhotoClick={onPhotoSelect}
-              isDark={isDark}
-            />
-          )}
         </>
       )}
 
-      {viewMode === 'spiral' && (
-        <SpiralArmView
-          photos={photos}
-          selectedPhotoId={selectedPhotoId}
-          onPhotoSelect={onPhotoSelect}
-          isDark={isDark}
-        />
-      )}
+      <PlanetField anchor={anchor} photos={photos} spiral={viewMode === 'spiral'} tier={perfConfig.tier}
+        selectedId={visit?.id ?? selectedPhotoId} onSelect={onPhotoSelect} isDark={isDark} />
+      <UniverseIntro anchor={anchor} visit={visit} returning={returning} reduced={!!reduced}
+        onArrival={onArrival} onRelease={onRelease} onTakeover={onTakeover} duration={duration} storageKey={storageKey} onFinish={onFinish}
+        autoRotate={!reduced && settings.autoRotate} onQuality={onQuality} tier={perfConfig.tier} />
 
-      <OrbitControls
-        enablePan
-        enableZoom
-        enableRotate
-        autoRotate={settings.autoRotate}
-        autoRotateSpeed={0.28}
-        enableDamping
-        dampingFactor={0.08}
-        minDistance={18}
-        maxDistance={340}
-        maxPolarAngle={Math.PI * 0.78}
-        minPolarAngle={Math.PI * 0.12}
-        target={[0, 4, -8]}
-      />
-
-      {!compatibilityMode && !contextLost && perfConfig.enablePostProcessing && !cinemaOpen && enablePost && (
+      {!duration && !compatibilityMode && !contextLost && perfConfig.enablePostProcessing && !cinemaOpen && enablePost && (
         <ScenePostProcessing />
       )}
     </>

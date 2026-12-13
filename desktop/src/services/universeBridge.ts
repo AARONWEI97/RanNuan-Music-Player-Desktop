@@ -1,10 +1,11 @@
 /**
  * 宇宙相册 iframe 桥：把桌面端播放状态推给 RanRan，并执行它回发的播放/搜索命令。
  */
-import { getSearch, usePlayerStore, usePlaylistStore, useSettingsStore, type SongResult, type ILyricText } from '@shared'
-import { playSong, togglePlay } from './audioService'
+import { getMusicDetail, getSearch, usePlayerStore, usePlaylistStore, useSettingsStore, type SongResult, type ILyricText } from '@shared'
+import { playSong, togglePlay, preloadLyric } from './audioService'
 import { getFavorites } from '@/store/favoritesStore'
 import { getHistory } from '@/store/historyStore'
+import { showToast } from '@/utils/toast'
 import { coverUrl } from '@/utils/image'
 import {
   EMPTY_UNIVERSE_SNAPSHOT,
@@ -75,7 +76,9 @@ function buildLyric(song: SongResult | null, progress: number): UniverseSnapshot
   const active = findLyricIndex(times, progress)
   const start = Math.max(0, active - LYRIC_CONTEXT)
   const end = Math.min(arr.length, (active < 0 ? 0 : active) + LYRIC_CONTEXT + 1)
-  const lines = arr.slice(start, end).map((l: ILyricText) => ({
+  const lines = arr.slice(start, end).map((l: ILyricText, i) => ({
+    startMs: times[start + i],
+    endMs: times[start + i + 1],
     text: l.text || '',
     sub: l.trText || l.romaText || undefined,
   }))
@@ -104,6 +107,7 @@ export function buildUniverseSnapshot(): UniverseSnapshot {
   return {
     song: toUniverseSong(song),
     isPlay: player.isPlay,
+    playbackRate: player.playbackRate,
     isLoading: player.isLoading,
     currentProgress: player.currentProgress,
     duration: player.duration,
@@ -168,7 +172,7 @@ async function playResolved(song: SongResult, extras: SongResult[] = []) {
   await playSong(song)
 }
 
-async function searchSongs(keywords: string): Promise<SongResult[]> {
+async function searchSongs(keywords: string, searchOnly = false): Promise<SongResult[]> {
   const collected: SongResult[] = []
   const seen = new Set<string>()
   const push = (song: SongResult | undefined) => {
@@ -190,12 +194,39 @@ async function searchSongs(keywords: string): Promise<SongResult[]> {
     }
   }
 
-  if (collected.length < 8) {
+  if (!searchOnly && collected.length < 8) {
     getFavorites().slice(-8).reverse().forEach(push)
     getHistory().slice(0, 8).forEach(push)
   }
 
   return collected.slice(0, 16)
+}
+
+let soundtrackRequest = 0
+
+async function playSoundtrack(binding: UniverseSong) {
+  const request = ++soundtrackRequest
+  const id = String(binding.id)
+  const current = usePlayerStore.getState().playMusic
+  if (current && String(current.id) === id) {
+    const player = usePlayerStore.getState()
+    if (!player.isPlay && !player.isLoading) togglePlay()
+    return
+  }
+  const sameId = (song: SongResult) => String(song.id) === id
+  let resolved = usePlaylistStore.getState().playList.find(sameId) ?? songCache.get(id)
+  if (!resolved && /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id))) {
+    try {
+      const response = await getMusicDetail([Number(id)], { silent: true, noRetry: true, timeout: 8000 })
+      resolved = (response.data as SearchResponse).songs?.find(sameId)
+    } catch { /* No fallback to a similar title. */ }
+  }
+  if (request !== soundtrackRequest || usePlayerStore.getState().playMusic?.id !== current?.id) return
+  if (!resolved) {
+    showToast('未找到这首配乐', '请重新选择歌曲或检查本地音乐')
+    return
+  }
+  await playResolved(resolved)
 }
 
 async function handleCommand(cmd: UniverseCommand) {
@@ -223,7 +254,7 @@ async function handleCommand(cmd: UniverseCommand) {
       break
     }
     case 'search': {
-      const songs = await searchSongs(cmd.keywords)
+      const songs = await searchSongs(cmd.keywords, cmd.searchOnly)
       postToFrame({
         channel: UNIVERSE_CHANNEL,
         type: UNIVERSE_SEARCH_RESULT,
@@ -232,6 +263,10 @@ async function handleCommand(cmd: UniverseCommand) {
           songs: songs.map(toUniverseSong).filter((item): item is UniverseSong => item !== null),
         },
       })
+      break
+    }
+    case 'play-soundtrack': {
+      await playSoundtrack(cmd.song)
       break
     }
     case 'play-song': {
@@ -289,7 +324,11 @@ export function attachUniverseBridge(frameWindow: Window | null) {
       useSettingsStore.subscribe(() => pushUniverseState(true)),
     ]
   }
-  if (frameWindow) pushUniverseState(true)
+  if (frameWindow) {
+    const song = usePlayerStore.getState().playMusic
+    if (song) preloadLyric(song)
+    pushUniverseState(true)
+  }
 
   return () => {
     if (target === frameWindow) target = null
@@ -297,6 +336,7 @@ export function attachUniverseBridge(frameWindow: Window | null) {
 }
 
 export function detachUniverseBridge() {
+  soundtrackRequest++
   target = null
   if (timer) {
     clearTimeout(timer)

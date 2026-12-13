@@ -59,11 +59,7 @@
   --dark-border: #1e1e2e;
 }
 
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
+
 
 html, body, #root {
   width: 100%;
@@ -685,26 +681,27 @@ input[type="file"] {
 .lyric-meteor-layer {
   pointer-events: none;
   position: absolute;
-  inset: 0;
+  inset: 60px 0 80px;
+  container-type: size;
   z-index: 25;
   overflow: hidden;
 }
 
 .lyric-meteor {
   position: absolute;
-  top: -12%;
+  top: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   animation-name: lyric-meteor-fall;
-  animation-timing-function: cubic-bezier(0.22, 0.08, 0.28, 1);
+  animation-timing-function: cubic-bezier(0.3, 0.26, 0.52, 1);
   animation-fill-mode: forwards;
   will-change: transform, opacity;
 }
 
 .lyric-meteor-trail {
   width: 3px;
-  height: 88px;
+  height: min(88px, 16cqh);
   border-radius: 999px;
   background: linear-gradient(180deg, transparent 0%, rgba(155, 231, 255, 0.15) 40%, #e8fbff 100%);
   box-shadow: 0 0 14px rgba(180, 240, 255, 0.95);
@@ -767,7 +764,10 @@ input[type="file"] {
   height: 4px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 0 8px #fff, 0 0 14px #9be7ff;
+  /* Rasterize the starburst once, then move all nine sparks together. */
+  box-shadow: 0 -22px #fff, 18px -12px #b6edff, 22px 8px #fff,
+    10px 20px #9be7ff, -12px 18px #fff, -22px 4px #9be7ff,
+    -16px -16px #daf6ff, 8px -20px #fff;
   transform: translate(-50%, -50%);
 }
 
@@ -796,24 +796,11 @@ input[type="file"] {
 }
 
 @keyframes lyric-meteor-fall {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 0, 0) rotate(var(--meteor-tilt, 12deg));
+  from {
+    transform: translate3d(0, -8cqh, 0) rotate(var(--meteor-tilt));
   }
-  7% {
-    opacity: 1;
-  }
-  72% {
-    opacity: 1;
-    transform: translate3d(var(--meteor-drift, 0vw), 74vh, 0) rotate(var(--meteor-tilt, 12deg));
-  }
-  78% {
-    opacity: 1;
-    transform: translate3d(var(--meteor-drift, 0vw), 76vh, 0) rotate(var(--meteor-tilt, 12deg));
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(var(--meteor-drift, 0vw), 76vh, 0) rotate(var(--meteor-tilt, 12deg));
+  88%, to {
+    transform: translate3d(var(--meteor-drift), max(0px, 93cqh - 100%), 0) rotate(var(--meteor-tilt));
   }
 }
 
@@ -833,16 +820,6 @@ input[type="file"] {
   animation: lyric-meteor-ring 1.05s ease-out var(--burst-delay, 3s) both;
 }
 
-.lyric-meteor-spark:nth-child(1) { --sx: 0px; --sy: -22px; }
-.lyric-meteor-spark:nth-child(2) { --sx: 18px; --sy: -12px; }
-.lyric-meteor-spark:nth-child(3) { --sx: 22px; --sy: 8px; }
-.lyric-meteor-spark:nth-child(4) { --sx: 10px; --sy: 20px; }
-.lyric-meteor-spark:nth-child(5) { --sx: -12px; --sy: 18px; }
-.lyric-meteor-spark:nth-child(6) { --sx: -22px; --sy: 4px; }
-.lyric-meteor-spark:nth-child(7) { --sx: -16px; --sy: -16px; }
-.lyric-meteor-spark:nth-child(8) { --sx: 0px; --sy: 0px; }
-.lyric-meteor-spark:nth-child(9) { --sx: 8px; --sy: -20px; }
-
 @keyframes lyric-meteor-burst {
   0% { opacity: 0; }
   10% { opacity: 1; }
@@ -856,11 +833,11 @@ input[type="file"] {
   }
   18% {
     opacity: 1;
-    transform: translate(calc(-50% + var(--sx)), calc(-50% + var(--sy))) scale(1);
+    transform: translate(-50%, -50%) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translate(calc(-50% + var(--sx) * 1.35), calc(-50% + var(--sy) * 1.35)) scale(0.2);
+    transform: translate(-50%, -50%) scale(1.35);
   }
 }
 
@@ -882,4 +859,184 @@ input[type="file"] {
     opacity: 0;
     transform: translate(-50%, -50%) scale(7.2);
   }
+}
+
+.orbit-nav, .orbit-dock, .orbit-menu, .orbit-empty, .orbit-intro, .orbit-stars {
+  font: 13px/1.4 system-ui, "Microsoft YaHei", sans-serif;
+  color: #f3f5fc;
+  letter-spacing: 0;
+}
+.orbit-nav, .orbit-dock, .orbit-menu, .orbit-empty, .orbit-intro {
+  position: absolute;
+  z-index: 42;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.orbit-nav {
+  inset: 0 0 auto;
+  padding: 14px 20px 24px;
+  background: linear-gradient(#050810ea, transparent);
+  pointer-events: none;
+  z-index: 46;
+}
+.orbit-nav > * { pointer-events: auto; }
+.orbit-nav > button, .orbit-menu > button, .orbit-dock button, .orbit-empty button, .orbit-intro button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: #e2e6f2;
+  white-space: nowrap;
+  transition: background .18s, color .18s;
+}
+.orbit-nav svg, .orbit-dock svg { flex: none; width: 17px; height: 17px; }
+.orbit-nav button:hover, .orbit-dock button:hover, .orbit-empty button:hover, .orbit-intro button:hover {
+  background: #ffffff1f;
+  color: white;
+}
+.orbit-nav .orbit-album { margin-right: auto; min-width: 0; padding-left: 5px; }
+.orbit-album svg, .orbit-dock button:first-child svg { color: #ffce91; }
+.orbit-album strong { font-size: 16px; font-weight: 550; }
+.orbit-album span { margin-left: 8px; padding-left: 14px; border-left: 1px solid #ffffff38; overflow: hidden; text-overflow: ellipsis; color: #bfc6d9; }
+.orbit-album small { color: #a8b2cd; font: 12px system-ui; }
+.orbit-nav .orbit-import, .orbit-empty button {
+  background: #ffdaab;
+  color: #382513;
+  padding-inline: 16px;
+  font-weight: 600;
+}
+.orbit-nav .orbit-import:hover, .orbit-empty button:hover { background: #ffe6ca; color: #382513; }
+.orbit-menu, .orbit-dock, .orbit-stars, .orbit-intro button {
+  background: rgb(13 17 29 / 82%);
+  border: 1px solid rgb(222 232 255 / 16%);
+  box-shadow: 0 8px 32px #0004;
+  backdrop-filter: blur(16px);
+}
+.orbit-dismiss { position: fixed; inset: 0; }
+.orbit-menu { top: 57px; right: 20px; flex-direction: column; align-items: stretch; gap: 3px; padding: 8px; border-radius: 8px; }
+.orbit-menu > button { justify-content: flex-start; }
+.orbit-dock, .orbit-empty { left: 50%; transform: translateX(-50%); }
+.orbit-dock { bottom: 18px; padding: 5px; border-radius: 15px; gap: 2px; max-width: calc(100% - 16px); overflow-x: auto; }
+.orbit-dock button:nth-child(5) { margin-left: 6px; }
+.orbit-stars { bottom: 24px; left: 20px; border-radius: 8px; }
+.orbit-stars > div { max-height: calc(100vh - 195px); }
+.orbit-empty { top: 69%; text-shadow: 0 2px 6px black; }
+.orbit-empty button { text-shadow: none; }
+.orbit-intro { inset: 0; justify-content: flex-end; align-items: flex-end; padding: 22px; }
+.orbit-nav, .orbit-dock, .orbit-stars { transition: opacity .4s; }
+body:has(.orbit-intro) .orbit-nav,
+body[data-still]:not(:has(.orbit-menu, .orbit-stars > div, .orbit-nav input, :focus-visible)) :is(.orbit-nav, .orbit-dock, .orbit-stars):not(.visit-controls):not(:hover) {
+  opacity: 0;
+  pointer-events: none;
+}
+body:has(.orbit-intro) .orbit-nav { visibility: hidden; }
+.lyric-meteor-layer[data-preview] {
+  width: calc(50% - min(14vw, 160px) - 6px);
+}
+.lyric-meteor-layer[data-preview][data-side="right"] { left: auto; }
+.lyric-meteor-copy { max-width: 100%; }
+body:has(.orbit-empty) .lyric-meteor-layer { bottom: max(124px, 32%); }
+@media (max-width: 810px) {
+  .hologram-stage { width: max(196px, 28vw); left: 50%; transform: translateX(-50%); }
+  .hologram-topbar { white-space: nowrap; letter-spacing: 0; }
+  .hologram-topbar:has(.hologram-count) .hologram-live { display: none; }
+  .lyric-meteor-layer { bottom: 124px; }
+  .lyric-meteor-layer[data-preview] {
+    width: 100%;
+    top: calc(7.5% + max(111px, 16vw) + 52px);
+  }
+}
+.lyric-meteor { width: 78%; text-align: center; }
+.lyric-meteor-text, .lyric-meteor-sub { white-space: normal; overflow-wrap: anywhere; letter-spacing: 0; }
+.lyric-meteor-text { font-size: 25px; font-weight: 600; text-shadow: 0 2px 5px #03020c, 0 0 4px #05091c, 0 0 15px #86c8ff; }
+.lyric-meteor-sub { font-size: 15px; color: #d0edff; text-shadow: 0 1px 4px #020619, 0 0 8px #071433; }
+@media (max-width: 810px) {
+  .orbit-stars { bottom: 80px; left: 12px; }
+  .orbit-nav { padding-inline: 12px; }
+}
+@media (max-width: 600px) {
+  .orbit-nav { gap: 2px; }
+  .orbit-dock button span, .orbit-album span { display: none; }
+  .orbit-dock button, .orbit-nav > button { padding-inline: 7px; gap: 4px; }
+  .orbit-album strong { font-size: 14px; }
+  .lyric-meteor-text { font-size: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lyric-meteor { animation: none; left: 11% !important; top: auto; bottom: 10%; }
+  .lyric-meteor > :not(.lyric-meteor-copy) { display: none; }
+  .orbit-nav, .orbit-dock, .orbit-stars { transition: none; }
+}
+
+.orbit-visit {
+  position: absolute;
+  inset: 0;
+  z-index: 43;
+  pointer-events: none;
+  font: 14px/1.4 system-ui, "Microsoft YaHei", sans-serif;
+}
+.visit-photo {
+  position: absolute;
+  inset: 68px 7% 126px;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  pointer-events: none;
+}
+.visit-photo img {
+  width: auto;
+  height: auto;
+  max-height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+  pointer-events: auto;
+  cursor: zoom-in;
+  border-radius: 6px;
+  background: #101421;
+  box-shadow: 0 12px 48px #000b;
+  animation: visit-reveal .55s cubic-bezier(.16,1,.3,1) both;
+}
+.visit-caption {
+  position: absolute;
+  bottom: 86px;
+  inset-inline: 12px;
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  align-items: center;
+  color: white;
+  text-shadow: 0 1px 5px #000, 0 1px 12px #000;
+}
+.visit-caption span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.visit-caption small { color: #ffdaab; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.orbit-visit .visit-controls { pointer-events: auto; opacity: 1; }
+body:has(.orbit-visit) .orbit-nav { visibility: hidden; }
+.orbit-visit::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #02051160;
+  opacity: 0;
+  transition: opacity .45s;
+}
+.orbit-visit:has(.visit-photo)::before { opacity: 1; }
+.visit-controls button { min-width: 38px; }
+@keyframes visit-reveal {
+  from { transform: scale(.5); opacity: 0; clip-path: inset(15% 15% round 50%); }
+  to { transform: scale(1); opacity: 1; clip-path: inset(0 round 6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .visit-photo img { animation: none; }
+}
+@media (max-width: 910px) {
+  .orbit-stars { bottom: 80px; }
 }

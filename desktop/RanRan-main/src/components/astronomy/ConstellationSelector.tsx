@@ -124,7 +124,7 @@ const ConstellationSelector: React.FC<ConstellationSelectorProps> = memo(({
 
   return (
     <div className={`
-      absolute left-3 bottom-16 z-40 rounded-xl overflow-hidden
+      orbit-stars absolute left-3 bottom-16 z-40 rounded-xl overflow-hidden
       ${isDark ? 'bg-black/70 border border-white/10' : 'bg-white/80 border border-gray-200'}
       backdrop-blur-md shadow-xl
     `}>
@@ -136,7 +136,7 @@ const ConstellationSelector: React.FC<ConstellationSelectorProps> = memo(({
           transition-colors
         `}
       >
-        <span className="text-sm font-medium">✨ 星座</span>
+        <span className="text-sm font-medium">星座</span>
         <span className="text-xs">{isExpanded ? '◀' : '▶'}</span>
       </button>
       
@@ -155,7 +155,7 @@ const ConstellationSelector: React.FC<ConstellationSelectorProps> = memo(({
               }
             `}
           >
-            全部显示
+            隐藏星座
           </button>
           
           {Object.entries(CONSTELLATIONS).map(([key, constellation]) => {

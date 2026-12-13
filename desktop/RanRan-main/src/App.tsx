@@ -15,7 +15,6 @@ import SettingsModal from './components/settings/SettingsModal';
 import TagsModal from './components/settings/TagsModal';
 import MusicPlayer from './components/music/MusicPlayer';
 import Toast from './components/ui/Toast';
-import OnboardingGuide from './components/ui/OnboardingGuide';
 import TimelineView from './components/photos/TimelineView';
 import MusicRecommendationPanel from './components/music/MusicRecommendationPanel';
 import { getPerformanceConfig, getStoredPerformanceTier, setStoredPerformanceTier, type PerformanceTier } from './utils/performance';
@@ -37,9 +36,6 @@ function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showTags, setShowTags] = useState(false);
   const [showViewer, setShowViewer] = useState(false);
-  const [showOnboarding, setShowOnboarding] = useState(() => {
-    return !localStorage.getItem('ranran-onboarding-completed');
-  });
   const [showTimeline, setShowTimeline] = useState(false);
   const [showMusicRecommendation, setShowMusicRecommendation] = useState(false);
   const [musicSearchHint, setMusicSearchHint] = useState<string | undefined>(undefined);
@@ -91,10 +87,7 @@ function App() {
   }, []);
 
   const handleCloseTopModal = useCallback(() => {
-    if (showOnboarding) {
-      setShowOnboarding(false);
-      localStorage.setItem('ranran-onboarding-completed', 'true');
-    } else if (showViewer) {
+    if (showViewer) {
       handleViewerClose();
     } else if (showUpload) {
       setShowUpload(false);
@@ -110,7 +103,7 @@ function App() {
     } else if (showSidebar) {
       setShowSidebar(false);
     }
-  }, [showOnboarding, showViewer, showUpload, showSettings, showTags, showSidebar, showMusicRecommendation, showTimeline, handleViewerClose]);
+  }, [showViewer, showUpload, showSettings, showTags, showSidebar, showMusicRecommendation, showTimeline, handleViewerClose]);
 
   useKeyboardShortcuts({
     onEscape: handleCloseTopModal,
@@ -183,16 +176,19 @@ function App() {
       <div className="relative z-10 w-full h-full flex flex-col">
         <Navbar
           embedded={isEmbedded}
+          onMusic={() => setShowMusicRecommendation(true)}
           onOpenSettings={() => setShowSettings(true)}
           onOpenUpload={() => setShowUpload(true)}
           onOpenAlbums={() => setShowSidebar(true)}
           onOpenTags={() => setShowTags(true)}
         />
         
-        <main className={`flex-1 overflow-hidden ${isEmbedded ? 'pt-14' : 'pt-16'}`}>
+        <main className={`flex-1 overflow-hidden ${isEmbedded ? '' : 'pt-16'}`}>
           {/* 星空 Canvas 不能挂在 opacity/transform 层下，WebView2 会一直黑。过场只留给弹窗。 */}
           <div className="h-full">
-            <PhotoGrid onPhotoClick={handlePhotoClick} />
+            <PhotoGrid onPhotoClick={handlePhotoClick} onAlbums={() => setShowSidebar(true)}
+              onUpload={() => setShowUpload(true)} onTimeline={() => setShowTimeline(true)}
+              blocked={showUpload || showViewer || showMusicRecommendation || showTimeline || showTags || showSettings || showSidebar} />
           </div>
         </main>
       </div>
@@ -236,16 +232,7 @@ function App() {
 
       <Toast />
 
-      {showOnboarding && (
-        <OnboardingGuide
-          onComplete={() => {
-            setShowOnboarding(false);
-            localStorage.setItem('ranran-onboarding-completed', 'true');
-          }}
-        />
-      )}
-
-      <motion.div
+      {!isEmbedded && <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 1 }}
@@ -282,7 +269,7 @@ function App() {
             <div className="w-3 h-3 rounded-full bg-cyber-blue animate-pulse" />
           </button>
         )}
-      </motion.div>
+      </motion.div>}
     </div>
   );
 }

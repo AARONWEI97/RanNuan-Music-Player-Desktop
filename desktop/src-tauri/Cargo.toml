@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "3.9.10"
+version = "4.0.0"
 description = "RanNuan Music Player - Desktop"
 authors = ["AARONWEI97"]
 license = ""

@@ -87,10 +87,10 @@ const Sun: React.FC<SunProps> = memo(({ onClick }) => {
   const sunRef = useRef<THREE.Mesh>(null);
   const glowRef = useRef<THREE.Mesh>(null);
   const coronaRef = useRef<THREE.Mesh>(null);
-  const pulseRef = useRef<THREE.Mesh>(null);
   const [isHovered, setIsHovered] = useState(false);
   const [coverTexture, setCoverTexture] = useState<THREE.Texture | null>(null);
-  const hostSong = useUniverseHostStore((s) => s.snapshot.song);
+  const songName = useUniverseHostStore((s) => s.snapshot.song?.name);
+  const coverUrl = useUniverseHostStore((s) => s.snapshot.song?.picUrl);
   // 光晕目标色：封面主色 60% + 基底暖橙 40%，useFrame 里逐帧 lerp 平滑过渡
   const targetGlowColor = useRef(BASE_GLOW_COLOR.clone());
   const targetCoronaColor = useRef(BASE_CORONA_COLOR.clone());
@@ -177,7 +177,7 @@ const Sun: React.FC<SunProps> = memo(({ onClick }) => {
         varying vec3 vPosition;
         
         void main() {
-          float intensity = pow(0.7 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 2.0);
+          float intensity = 2.3 * pow(max(0.0, -normalize(vNormal).z), 3.0);
           
           float pulse = 0.8 + 0.2 * sin(time * 2.0);
           float breathe = 0.9 + 0.1 * sin(time * 0.8);
@@ -187,6 +187,7 @@ const Sun: React.FC<SunProps> = memo(({ onClick }) => {
         }
       `,
       transparent: true,
+      depthWrite: false,
       side: THREE.BackSide,
       blending: THREE.AdditiveBlending
     });
@@ -214,7 +215,7 @@ const Sun: React.FC<SunProps> = memo(({ onClick }) => {
         varying vec2 vUv;
         
         void main() {
-          float intensity = pow(0.5 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.0);
+          float intensity = 2.8 * pow(max(0.0, -normalize(vNormal).z), 5.0);
           
           float streamer1 = sin(vUv.y * 20.0 + time * 3.0) * 0.5 + 0.5;
           float streamer2 = sin(vUv.y * 15.0 - time * 2.0) * 0.5 + 0.5;
@@ -223,11 +224,12 @@ const Sun: React.FC<SunProps> = memo(({ onClick }) => {
           float pulse = 0.7 + 0.3 * sin(time * 1.5);
           float burst = max(0.0, sin(time * 0.3) - 0.8) * 5.0;
           
-          float alpha = intensity * (0.15 + streamers * 0.1) * pulse + burst * 0.05;
+          float alpha = intensity * (0.15 + streamers * 0.1) * pulse + burst * intensity * 0.05;
           gl_FragColor = vec4(coronaColor, alpha);
         }
       `,
       transparent: true,
+      depthWrite: false,
       side: THREE.BackSide,
       blending: THREE.AdditiveBlending
     });
@@ -246,7 +248,7 @@ const Sun: React.FC<SunProps> = memo(({ onClick }) => {
   }, [sunMaterial, glowMaterial, coronaMaterial]);
 
   useEffect(() => {
-    const url = hostSong?.picUrl;
+    const url = coverUrl;
     if (!url) {
       targetGlowColor.current.copy(BASE_GLOW_COLOR);
       targetCoronaColor.current.copy(BASE_CORONA_COLOR);
@@ -301,7 +303,7 @@ const Sun: React.FC<SunProps> = memo(({ onClick }) => {
     return () => {
       disposed = true;
     };
-  }, [hostSong?.picUrl]);
+  }, [coverUrl]);
 
   const flareConfigs = useMemo(() => [
     { angle: 0.5, speed: 0.8, size: 1.5, delay: 0 },
@@ -341,12 +343,7 @@ const Sun: React.FC<SunProps> = memo(({ onClick }) => {
       coronaRef.current.scale.set(coronaPulse, coronaPulse, coronaPulse);
     }
 
-    if (pulseRef.current) {
-      const pulseScale = 1.3 + Math.sin(time * 0.8) * 0.15;
-      pulseRef.current.scale.set(pulseScale, pulseScale, pulseScale);
-      (pulseRef.current.material as THREE.MeshBasicMaterial).opacity = 
-        0.05 + Math.sin(time * 0.8) * 0.03;
-    }
+
   });
 
   const handleToggle = (event: { stopPropagation: () => void }) => {
@@ -398,16 +395,6 @@ const Sun: React.FC<SunProps> = memo(({ onClick }) => {
         <sphereGeometry args={[SUN_CONFIG.radius * 1.5, 32, 32]} />
       </mesh>
 
-      <mesh ref={pulseRef} raycast={() => {}}>
-        <sphereGeometry args={[SUN_CONFIG.radius * 1.8, 32, 32]} />
-        <meshBasicMaterial 
-          color="#ff4400" 
-          transparent 
-          opacity={0.05}
-          side={THREE.BackSide}
-          blending={THREE.AdditiveBlending}
-        />
-      </mesh>
 
       {flareConfigs.map((config, i) => (
         <group key={i} raycast={() => {}}>
@@ -418,7 +405,7 @@ const Sun: React.FC<SunProps> = memo(({ onClick }) => {
       {isHovered && (
         <Html center position={[0, SUN_CONFIG.radius + 2, 0]} style={{ pointerEvents: 'none' }}>
           <div className="pointer-events-none px-3 py-1.5 rounded-lg bg-black/80 text-white text-sm border border-yellow-500/30 backdrop-blur-sm whitespace-nowrap">
-            {hostSong ? `♪ ${hostSong.name}` : '☀️ 太阳 · 中心恒星'}
+            {songName ? `♪ ${songName}` : '☀️ 太阳 · 中心恒星'}
           </div>
         </Html>
       )}

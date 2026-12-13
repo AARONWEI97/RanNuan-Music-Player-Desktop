@@ -1,15 +1,17 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, Suspense, Component, type ReactNode } from 'react';
-import { Gauge, Images, Orbit, Moon, Sun as SunIcon, Video, Music } from 'lucide-react';
-import { toggleHostPlayback, useUniverseHostStore } from '../../bridge/universeHost';
+import SoundtrackPanel from '../music/SoundtrackPanel';
+import { Music2, Pause, Play, ChevronLeft, ChevronRight, X, Telescope, Scan, CalendarDays, Clapperboard, FolderOpen, Orbit, SkipForward, Sun, Moon, Film, RotateCcw, Eye, EyeOff, Maximize, Minimize } from 'lucide-react';
+import { useReducedMotion } from 'framer-motion';
+import { usePhotoStore } from '../../store/usePhotoStore';
 import { Canvas } from '@react-three/fiber';
 import type { Photo } from '../../types';
 import { dbService } from '../../services/database';
-import { loadPhotoBlob } from '../../hooks/usePhotoUrl';
+import type { Visit } from './PlanetFlight';
+import { usePhotoUrl, loadPhotoBlob } from '../../hooks/usePhotoUrl';
 import { getPerformanceConfig, getStoredPerformanceTier, type PerformanceTier } from '../../utils/performance';
 import { watchWebGLContext } from '../../utils/webglRecovery';
 import { type ConstellationKey } from './constants';
 import { useUiStore } from '../../store/modules/uiStore';
-import UniverseIntro from './UniverseIntro';
 import HologramCinema from './HologramCinema';
 import HologramCover from './HologramCover';
 import VideoManager from './VideoManager';
@@ -40,7 +42,7 @@ class StarfieldBoundary extends Component<{ children: ReactNode; resetKey: numbe
       <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#070910] px-6 text-center">
         <div>
           <p className="text-sm text-white/85">这台电脑没有创建出星空画面</p>
-          <p className="mt-1 text-xs text-white/45">开场不走显卡，星空画布失败后就会是黑屏</p>
+          <p className="mt-1 text-xs text-white/45">请尝试重新加载星空</p>
           <button
             type="button"
             className="mt-4 rounded-full border border-white/20 px-4 py-1.5 text-xs text-white/80"
@@ -54,27 +56,49 @@ class StarfieldBoundary extends Component<{ children: ReactNode; resetKey: numbe
   }
 }
 
+function VisitPhoto({ photo, open }: { photo: Photo; open: () => void }) {
+  const url = usePhotoUrl(photo);
+  return (
+    <button className="visit-photo" onClick={open} title="查看照片详情">
+      <img src={url || photo.thumbnail || undefined} alt={photo.name} draggable={false} />
+    </button>
+  );
+}
+
 interface UniverseViewProps {
+  onAlbums?: () => void;
+  onTimeline?: () => void;
+  onUpload?: () => void;
+  blocked?: boolean;
   photos: Photo[];
   onPhotoClick?: (photoId: string) => void;
 }
 
-const UniverseView: React.FC<UniverseViewProps> = ({ photos, onPhotoClick }) => {
+const UniverseView: React.FC<UniverseViewProps> = ({ photos, onPhotoClick, onAlbums, onTimeline, onUpload, blocked }) => {
   const settings = useUiStore((s) => s.settings);
   const updateSettings = useUiStore((s) => s.updateSettings);
-  const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
-  const [isDark, setIsDark] = useState(() => settings.universeDark !== false);
+  const selectedPhotoId = usePhotoStore(s => s.selectedPhotoId);
+  const albumId = usePhotoStore(s => s.currentAlbumId);
+  const loading = usePhotoStore(s => s.isLoading);
+  const filtered = usePhotoStore(s => !!s.searchQuery || !!s.filterTags.length);
+  const isDark = settings.universeDark !== false;
   const [selectedConstellation, setSelectedConstellation] = useState<ConstellationKey | null>(null);
   const [constellationPhotos, setConstellationPhotos] = useState<Record<ConstellationKey, Photo | null>>({} as Record<ConstellationKey, Photo | null>);
-  const hostSong = useUniverseHostStore((s) => s.snapshot.song);
-  const hostPlaying = useUniverseHostStore((s) => s.snapshot.isPlay);
-  const [showIntro, setShowIntro] = useState(() => !settings.skipIntro);
-  const [isUniverseReady, setIsUniverseReady] = useState(() => Boolean(settings.skipIntro));
+  const reduced = !!useReducedMotion();
+  const [intro, setIntro] = useState<'entry' | 'replay' | null>('entry');
+  const skip = reduced || (settings.skipIntro && intro !== 'replay');
+  const flightDuration = !intro || skip ? 0 : 16;
+  useEffect(() => {
+    if (skip && intro) queueMicrotask(() => setIntro(null));
+  }, [skip, intro]);
+  const [showPreview, setShowPreview] = useState(true);
+  const [fullscreen, setFullscreen] = useState(false);
   const [hostReady, setHostReady] = useState(false);
   const [glFailed, setGlFailed] = useState(false);
   const [glKey, setGlKey] = useState(0);
   const [safeBoot, setSafeBoot] = useState(false);
   const [contextLost, setContextLost] = useState(false);
+  const duration = safeBoot || contextLost ? 0 : flightDuration;
   // 兼容模式自动重试次数：首启 shader 编译风暴易触发 TDR，缓存热身后重试一次可自愈
   const compatRetriesRef = useRef(0);
   const [renderError, setRenderError] = useState<string | null>(null);
@@ -82,27 +106,40 @@ const UniverseView: React.FC<UniverseViewProps> = ({ photos, onPhotoClick }) => 
   const canvasCleanupRef = useRef<(() => void) | null>(null);
   const initRetryTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  useEffect(() => {
-    const applySkip = () => {
-      if (useUiStore.getState().settings.skipIntro) {
-        setShowIntro(false);
-        setIsUniverseReady(true);
-      }
-    };
-    applySkip();
-    return useUiStore.persist.onFinishHydration(applySkip);
-  }, []);
   const [showCinema, setShowCinema] = useState(false);
   const [showVideoManager, setShowVideoManager] = useState(false);
   const [videoList, setVideoList] = useState<string[]>([]);
-  const [viewMode, setViewMode] = useState<ViewMode>('solar');
+  const [viewMode, setViewMode] = useState<ViewMode>(() => sessionStorage.getItem('ranran-view') === 'spiral' ? 'spiral' : 'solar');
   const [performanceTier, setPerformanceTier] = useState<PerformanceTier | 'auto'>(() => getStoredPerformanceTier());
-  const scenePerformanceTier = safeBoot ? 'low' : performanceTier === 'auto' ? undefined : performanceTier;
+  const [ceiling, setCeiling] = useState(() => getPerformanceConfig().tier);
+  const [autoTier, setAutoTier] = useState(ceiling);
+  const scenePerformanceTier = safeBoot ? 'low' : performanceTier === 'auto' ? autoTier : performanceTier;
   const performance = getPerformanceConfig(scenePerformanceTier);
+  const adaptQuality = useCallback((direction: number) => {
+    const levels: PerformanceTier[] = ['low', 'medium', 'high'];
+    setAutoTier(prev => levels[Math.max(0, Math.min(levels.indexOf(ceiling), levels.indexOf(prev) + direction))]);
+  }, [ceiling]);
   const objectUrlsRef = useRef<string[]>([]);
 
+  useEffect(() => {
+    let timer: number;
+    const wake = () => {
+      delete document.body.dataset.still;
+      window.clearTimeout(timer);
+      if (!blocked && !duration) timer = window.setTimeout(() => { document.body.dataset.still = ''; }, 5000);
+    };
+    const events = ['pointermove', 'pointerdown', 'wheel', 'keydown', 'focusin'];
+    events.forEach(event => window.addEventListener(event, wake));
+    wake();
+    return () => {
+      window.clearTimeout(timer);
+      delete document.body.dataset.still;
+      events.forEach(event => window.removeEventListener(event, wake));
+    };
+  }, [blocked, duration]);
+
   const pauseScene = showCinema || showVideoManager;
-  const previewSrc = videoList[0] || '';
+  const previewSrc = showPreview && videoList[0];
 
   // These are exactly the conditions that remove/replace Canvas below. Clean up
   // on that transition, including cinema entry while UniverseView stays mounted.
@@ -111,16 +148,18 @@ const UniverseView: React.FC<UniverseViewProps> = ({ photos, onPhotoClick }) => 
     canvasCleanupRef.current = null;
     clearTimeout(initRetryTimerRef.current);
     initRetryTimerRef.current = undefined;
-  }, [pauseScene, showIntro, hostReady, glFailed, glKey]);
+  }, [pauseScene, hostReady, glFailed, glKey]);
 
-  useEffect(() => {
-    setIsDark(settings.universeDark !== false);
-  }, [settings.universeDark]);
 
   useEffect(() => {
     const onPerformanceChange = (event: Event) => {
       const tier = (event as CustomEvent<PerformanceTier | 'auto'>).detail;
       setPerformanceTier(tier || 'auto');
+      if (!tier || tier === 'auto') queueMicrotask(() => {
+        const detected = getPerformanceConfig().tier;
+        setCeiling(detected);
+        setAutoTier(detected);
+      });
     };
     window.addEventListener('ranran-performance-change', onPerformanceChange);
     return () => {
@@ -139,10 +178,11 @@ const UniverseView: React.FC<UniverseViewProps> = ({ photos, onPhotoClick }) => 
   }, []);
 
   useEffect(() => {
+    let active = true;
     const loadSavedVideos = async () => {
       try {
         const videos = await dbService.getAllCinemaVideos();
-        if (videos.length > 0) {
+        if (active && videos.length > 0) {
           const sortedVideos = videos.sort((a, b) => b.createdAt - a.createdAt);
           const urls = sortedVideos.map((v) => {
             const blob = v.data?.type?.startsWith('video/')
@@ -157,12 +197,16 @@ const UniverseView: React.FC<UniverseViewProps> = ({ photos, onPhotoClick }) => 
       }
     };
     void loadSavedVideos();
+    return () => { active = false; };
   }, [bindVideos]);
 
   useEffect(() => {
+    let active = true;
+    const urls: string[] = [];
     const loadCachedBackgrounds = async () => {
       try {
         const cachedBackgrounds = await dbService.getAllConstellationBackgrounds();
+        if (!active) return;
         const loadedPhotos: Record<ConstellationKey, Photo | null> = {} as Record<ConstellationKey, Photo | null>;
 
         for (const bg of cachedBackgrounds) {
@@ -171,6 +215,7 @@ const UniverseView: React.FC<UniverseViewProps> = ({ photos, onPhotoClick }) => 
             loadedPhotos[bg.constellationKey as ConstellationKey] = matchingPhoto;
           } else {
             const url = URL.createObjectURL(bg.photoData);
+            urls.push(url);
             const virtualPhoto: Photo = {
               id: bg.photoId,
               url,
@@ -191,20 +236,68 @@ const UniverseView: React.FC<UniverseViewProps> = ({ photos, onPhotoClick }) => 
     };
 
     void loadCachedBackgrounds();
+    return () => {
+      active = false;
+      urls.forEach(url => URL.revokeObjectURL(url));
+    };
   }, [photos]);
 
+  const [visit, setVisit] = useState<Visit | null>(null);
+  const [scoreOpen, setScoreOpen] = useState(false);
+  const [returning, setReturning] = useState(false);
+  const currentIndex = visit ? photos.findIndex(p => p.id === visit.id) : -1;
+  const current = photos[currentIndex];
+  const album = usePhotoStore(s => s.albums.find(a => a.id === (current?.albumId ?? albumId)));
+  const soundtrack = current?.soundtrack ?? album?.soundtrack;
+  const takeover = useCallback(() => {
+    setVisit(null);
+    setReturning(false);
+  }, []);
+  const leave = useCallback(() => {
+    setVisit(null);
+    setReturning(true);
+  }, []);
+  const arrive = useCallback((id: string) => {
+    setVisit(prev => prev?.id === id ? { ...prev, arrived: true } : prev);
+  }, []);
   const handlePhotoSelect = useCallback((id: string) => {
-    setSelectedPhotoId(id);
-    onPhotoClick?.(id);
-  }, [onPhotoClick]);
+    setReturning(false);
+    setVisit({ id, arrived: false, roaming: false, paused: false });
+  }, []);
+  const advance = useCallback((direction: number) => {
+    if (photos.length < 2) return;
+    setVisit(prev => {
+      if (!prev) return prev;
+      const index = photos.findIndex(p => p.id === prev.id);
+      if (index < 0) return prev;
+      const next = photos[(index + direction + photos.length) % photos.length];
+      return { ...prev, id: next.id, arrived: false };
+    });
+  }, [photos]);
+
+  useEffect(() => {
+    if (scoreOpen || !visit || !current || blocked || visit.paused || !visit.roaming || !visit.arrived || photos.length < 2) return;
+    let timer: number;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) timer = window.setTimeout(() => advance(1), 6500);
+    };
+    schedule();
+    document.addEventListener('visibilitychange', schedule);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', schedule);
+    };
+  }, [visit, blocked, current, photos.length, advance, scoreOpen]);
+
+  useEffect(() => {
+    if (glFailed || contextLost || pauseScene) takeover();
+    else if (visit && (!current || blocked)) leave();
+  }, [visit, current, blocked, contextLost, glFailed, pauseScene, leave, takeover]);
 
   const toggleTheme = useCallback(() => {
-    setIsDark((prev) => {
-      const next = !prev;
-      updateSettings({ universeDark: next });
-      return next;
-    });
-  }, [updateSettings]);
+    updateSettings({ universeDark: !isDark });
+  }, [isDark, updateSettings]);
 
   const handleConstellationSelect = useCallback((key: ConstellationKey | null) => {
     setSelectedConstellation(key);
@@ -252,15 +345,33 @@ const UniverseView: React.FC<UniverseViewProps> = ({ photos, onPhotoClick }) => 
   }, []);
 
   const handleIntroComplete = useCallback(() => {
-    setShowIntro(false);
-    setIsUniverseReady(true);
+    setIntro(null);
   }, []);
 
   useEffect(() => {
-    if (showIntro) {
-      setHostReady(false);
-      return;
-    }
+    const sync = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+
+  useEffect(() => {
+    if (blocked || scoreOpen) return;
+    const escape = (e: KeyboardEvent) => {
+      if (visit && !(e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]')) {
+        if (e.key === 'ArrowLeft') advance(-1);
+        if (e.key === 'ArrowRight') advance(1);
+      }
+      if (e.key !== 'Escape') return;
+      if (showVideoManager) setShowVideoManager(false);
+      else if (showCinema) setShowCinema(false);
+      else if (duration) handleIntroComplete();
+      else if (visit) leave();
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [blocked, duration, handleIntroComplete, showCinema, showVideoManager, visit, leave, advance, scoreOpen]);
+
+  useEffect(() => {
     const node = hostRef.current;
     if (!node) return;
     let raf = 0;
@@ -273,15 +384,15 @@ const UniverseView: React.FC<UniverseViewProps> = ({ photos, onPhotoClick }) => 
     };
     raf = requestAnimationFrame(wait);
     return () => cancelAnimationFrame(raf);
-  }, [showIntro]);
+  }, []);
 
   return (
     <div ref={hostRef} className="relative h-full w-full">
-      {showIntro && <UniverseIntro onComplete={handleIntroComplete} />}
+
 
       {/* 画布必须在已经可见、没有 opacity/transform 的盒子里创建。藏着创建时，除这台笔记本外 WebView2 会一直黑。 */}
       <div className="absolute inset-0 z-[1]">
-        {!pauseScene && !showIntro && hostReady && !glFailed && (
+        {!pauseScene && hostReady && !glFailed && (
         <StarfieldBoundary
           resetKey={glKey}
           onFailure={() => {
@@ -344,6 +455,16 @@ const UniverseView: React.FC<UniverseViewProps> = ({ photos, onPhotoClick }) => 
         >
           <Suspense fallback={null}>
             <Scene
+              visit={visit}
+              returning={returning}
+              onArrival={arrive}
+              onRelease={takeover}
+              onTakeover={takeover}
+              duration={duration}
+              onFinish={handleIntroComplete}
+              reduced={reduced}
+              storageKey={`ranran-camera:${albumId ?? '*'}:${viewMode}`}
+              onQuality={!safeBoot && performanceTier === 'auto' ? adaptQuality : undefined}
               photos={photos}
               selectedPhotoId={selectedPhotoId}
               onPhotoSelect={handlePhotoSelect}
@@ -382,86 +503,80 @@ const UniverseView: React.FC<UniverseViewProps> = ({ photos, onPhotoClick }) => 
           </div>
         )}
 
-        {!pauseScene && <div className="pointer-events-none absolute right-3 top-3 z-30">
-          <div className="rounded-xl border border-white/10 bg-black/40 px-2.5 py-1.5 text-[11px] text-white/70 shadow-lg backdrop-blur-md">
-            <div className="flex items-center gap-2">
-              <Images size={12} className="text-cyan-300" />
-              <span>{photos.length.toLocaleString()} 行星</span>
-              <span className="text-white/20">·</span>
-              <Orbit size={12} className="text-cyan-300" />
-              <span>{viewMode === 'solar' ? '黄道面' : '螺旋臂'}</span>
-            </div>
-            <div className="mt-0.5 flex items-center gap-1.5 text-white/40">
-              <Gauge size={11} />
-              <span>{safeBoot ? '兼容 low' : performanceTier === 'auto' ? `自动 ${performance.tier}` : performanceTier}</span>
-            </div>
+        {!pauseScene && !glFailed && !blocked && (duration ? (
+          <div className="orbit-intro">
+            <button onClick={handleIntroComplete} type="button"><SkipForward size={15} />跳过</button>
           </div>
-        </div>}
-
-        {!pauseScene && <div className="absolute bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-black/45 p-1 shadow-xl backdrop-blur-md">
-          <button
-            type="button"
-            onClick={() => setViewMode((prev) => (prev === 'solar' ? 'spiral' : 'solar'))}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs text-cyan-100/90 hover:bg-white/10"
-          >
-            {viewMode === 'solar' ? <Orbit size={13} /> : <SunIcon size={13} />}
-            {viewMode === 'solar' ? '螺旋臂' : '太阳系'}
-          </button>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs text-cyan-100/90 hover:bg-white/10"
-          >
-            {isDark ? <Moon size={13} /> : <SunIcon size={13} />}
-            {isDark ? '深空' : '晨昏'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCinema(true)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs text-cyan-100/90 hover:bg-white/10"
-          >
-            <Video size={13} />
-            影院
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowVideoManager(true)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs text-cyan-100/90 hover:bg-white/10"
-          >
-            片库
-          </button>
-          {hostSong && (
-            <button
-              type="button"
-              onClick={toggleHostPlayback}
-              className="inline-flex h-8 max-w-[180px] items-center gap-1.5 rounded-full px-3 text-xs text-cyan-100/90 hover:bg-white/10"
-              title={hostPlaying ? '暂停' : '播放'}
-            >
-              <Music size={13} className="shrink-0" />
-              <span className="truncate">{hostPlaying ? '播放中' : '已暂停'} · {hostSong.name}</span>
-            </button>
-          )}
-        </div>}
-
-        {!pauseScene && settings.showLyricMeteors && <LyricMeteors />}
-
-        {!pauseScene && (
-        <ConstellationSelector
+        ) : visit && current ? (
+          <div className="orbit-visit">
+            {visit.arrived && <VisitPhoto key={current.id} photo={current} open={() => onPhotoClick?.(current.id)} />}
+            <div className="visit-caption"><span>{current.name}</span><small>{currentIndex + 1} / {photos.length}</small></div>
+            <nav className="orbit-dock visit-controls" aria-label="行星近览">
+              {photos.length > 1 && <>
+                <button title="上一张" onClick={() => advance(-1)}><ChevronLeft /></button>
+                <button title={visit.roaming && !visit.paused ? '暂停漫游' : '开始漫游'} onClick={() =>
+                  setVisit({ ...visit, roaming: true, paused: visit.roaming && !visit.paused })
+                }>{visit.roaming && !visit.paused ? <Pause /> : <Play />}</button>
+                <button title="下一张" onClick={() => advance(1)}><ChevronRight /></button>
+              </>}
+              <button title="照片配乐" className={soundtrack ? 'score-bound' : ''} onClick={() => setScoreOpen(true)}><Music2 /></button>
+              <button title="照片详情" onClick={() => onPhotoClick?.(current.id)}><Scan /></button>
+              <button title="返回星系" onClick={leave}><X /></button>
+            </nav>
+          </div>
+        ) : (
+          <>
+            {!loading && !photos.length && (
+              <div className="orbit-empty">
+                {filtered ? <span>没有匹配的照片</span> :
+                  <button type="button" onClick={onUpload}>导入第一张照片</button>}
+              </div>
+            )}
+            <nav className="orbit-dock" aria-label="星空工具">
+              <button title="切换星系布局" onClick={() => {
+                const next = viewMode === 'solar' ? 'spiral' : 'solar';
+                sessionStorage.setItem('ranran-view', next);
+                setViewMode(next);
+              }}><Orbit />{viewMode === 'solar' ? '太阳系' : '螺旋臂'}</button>
+              {!!photos.length && <button title="自动漫游" onClick={() => {
+                setReturning(false);
+                setVisit({ id: photos[0].id, arrived: false, roaming: true, paused: false });
+              }}><Telescope /><span>漫游</span></button>}
+              <button title="相册" onClick={onAlbums}><FolderOpen /><span>相册</span></button>
+              {album && <button title="相册配乐" className={soundtrack ? 'score-bound' : ''} onClick={() => setScoreOpen(true)}><Music2 /><span>配乐</span></button>}
+              <button title="时间轴" onClick={onTimeline}><CalendarDays /><span>时光</span></button>
+              <button title="影院" onClick={() => videoList.length ? setShowCinema(true) : setShowVideoManager(true)}><Clapperboard /><span>影院</span></button>
+              <button title="片库" onClick={() => setShowVideoManager(true)}><Film /></button>
+              {!!videoList.length && <button title={showPreview ? '收起预览' : '显示预览'} onClick={() => setShowPreview(!showPreview)}>{showPreview ? <EyeOff /> : <Eye />}</button>}
+              <button title={isDark ? '切换晨昏' : '切换深空'} onClick={toggleTheme}>{isDark ? <Sun /> : <Moon />}</button>
+              {!reduced && !safeBoot && <button title="重播开场" onClick={() => setIntro('replay')}><RotateCcw /></button>}
+              {document.fullscreenEnabled && <button title={fullscreen ? '退出全屏' : '全屏'} onClick={() => {
+                void (fullscreen ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+              }}>{fullscreen ? <Minimize /> : <Maximize />}</button>}
+            </nav>
+            <ConstellationSelector
           selectedConstellation={selectedConstellation}
           onSelect={handleConstellationSelect}
           isDark={isDark}
           photos={photos}
           constellationPhotos={constellationPhotos}
           onSelectPhoto={handleConstellationPhotoSelect}
-        />
-        )}
+            />
+          </>
+        ))}
       </div>
 
       {/* 星空挂掉时不能再叠全息影院：黑底 + 一块高亮面板 = 用户看到的「过曝」，
           而且此时点它只会开一个没有背景的播放器 */}
-      {!pauseScene && !showIntro && isUniverseReady && !glFailed && (
+      {!pauseScene && !duration && !visit && !blocked && previewSrc && !glFailed && (
         <HologramCover sources={videoList} onExpand={() => setShowCinema(true)} />
       )}
+
+      {!pauseScene && !duration && !visit && !blocked && !glFailed && settings.showLyricMeteors && (
+        <LyricMeteors preview={!!previewSrc} />
+      )}
+
+      {scoreOpen && <SoundtrackPanel album={album} photo={current} onClose={() => setScoreOpen(false)} />}
 
       <HologramCinema
         isOpen={showCinema}

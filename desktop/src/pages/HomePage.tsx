@@ -14,7 +14,8 @@ import {
   type SongResult,
 } from '@shared'
 import { useAuthStore } from '@/store/authStore'
-import { coverUrl, avatarUrl } from '@/utils/image'
+import './HomePage.css'
+import { coverUrl, avatarUrl, heroUrl } from '@/utils/image'
 import {
   Play,
   Radio,
@@ -29,7 +30,7 @@ import {
   Calendar,
   Trophy,
   Clapperboard,
-  MonitorPlay,
+  ListMusic,
   Loader,
   AlertCircle,
   RefreshCw,
@@ -483,58 +484,54 @@ export default function HomePage() {
     )
   }
 
+  const dailyTrack = [
+    dailySongs[0]?.name,
+    dailySongs[0]?.ar?.map(artist => artist.name).join(' / '),
+  ].filter(Boolean).join(' · ')
+
   return (
     <div className="space-y-8">
-      {/* ═══ Header ═══ */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">{getGreeting()}</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            {profile?.nickname ? `Hi, ${profile.nickname}` : '发现好音乐'}
-          </p>
-        </div>
-        {/* ─── 内联搜索框 + Ctrl+K 提示 ─── */}
-        <div className="relative">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
-          <input
-            type="text"
-            placeholder="搜索歌曲、歌手、专辑..."
-            onClick={() => navigate('/search')}
-            onKeyDown={(e) => { if (e.key === 'Enter') { navigate('/search'); (e.target as HTMLInputElement).blur() } }}
-            className="w-56 pl-9 pr-12 py-2 rounded-full bg-gray-100 dark:bg-white/5 text-sm text-gray-500 outline-none focus:ring-2 focus:ring-[#e60026]/30 focus:bg-white dark:focus:bg-white/10 transition-all cursor-pointer"
-            readOnly
-          />
-          <kbd className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] px-1.5 py-0.5 rounded bg-gray-200 dark:bg-white/10 text-gray-400 pointer-events-none">
-            Ctrl+K
-          </kbd>
-        </div>
-      </div>
+      <div className="home-discovery">
+        <header className="home-heading">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold">{getGreeting()}</h1>
+            <p className="text-sm text-gray-500 mt-0.5 truncate">
+              {profile?.nickname ? `Hi, ${profile.nickname}` : '发现好音乐'}
+            </p>
+          </div>
+          <button type="button" className="home-search" aria-label="搜索歌曲、歌手、专辑" onClick={() => navigate('/search')}>
+            <Search size={17} />
+            <span>搜索歌曲、歌手、专辑</span>
+            <kbd>Ctrl+K</kbd>
+          </button>
+        </header>
 
-      {/* ═══ Quick Nav — Cover Image Cards (3x2) ═══ */}
-      <section>
-        <div className="grid grid-cols-3 gap-3">
-          {/* Row 1 */}
+        <section className="home-shortcuts" aria-label="音乐发现">
+          <QuickNavCard
+            icon={Calendar}
+            label="每日推荐"
+            variant="daily"
+            detail={isLoggedIn ? dailyTrack : '登录后查看'}
+            coverUrl={isLoggedIn ? dailyRecommendCover : ''}
+            onClick={() => {
+              if (!isLoggedIn) { navigate('/login'); return }
+              navigate('/daily-recommend')
+            }}
+          />
           <QuickNavCard
             icon={Music}
             label="推荐新歌"
+            variant="new"
             coverUrl={newSongsCover}
+            disabled={!songs.length}
             onClick={() => {
               if (songs.length > 0) { setPlayList(songs); setPlayListIndex(0); playSong(songs[0]); }
             }}
           />
           <QuickNavCard
-            icon={Calendar}
-            label="每日推荐"
-            coverUrl={dailyRecommendCover}
-            onClick={() => {
-              if (!isLoggedIn) { navigate('/login'); return }
-              navigate('/daily-recommend')
-            }}
-            disabled={!isLoggedIn}
-          />
-          <QuickNavCard
             icon={Radio}
             label="私人FM"
+            variant="fm"
             coverUrl={personalFMCover}
             onClick={async () => {
               try {
@@ -573,27 +570,29 @@ export default function HomePage() {
               }
             }}
           />
-          {/* Row 2 */}
           <QuickNavCard
             icon={Trophy}
             label="排行榜"
+            variant="chart"
             coverUrl={toplistCover}
             onClick={() => navigate('/toplist')}
           />
           <QuickNavCard
             icon={Clapperboard}
             label="MV精选"
+            variant="mv"
             coverUrl={mvCover}
             onClick={() => navigate('/library?tab=mv')}
           />
           <QuickNavCard
-            icon={MonitorPlay}
+            icon={ListMusic}
+            variant="playlist"
             label="歌单广场"
             coverUrl={playlists[0]?.picUrl || ''}
             onClick={() => navigate('/library')}
           />
-        </div>
-      </section>
+        </section>
+      </div>
 
       {/* ═══ Banner ═══ */}
       {banners.length > 0 && (
@@ -792,41 +791,57 @@ export default function HomePage() {
 }
 
 function QuickNavCard({
+  variant,
   icon: Icon,
   label,
-  coverUrl,
+  detail,
+  coverUrl: artwork,
   onClick,
-  disabled = false,
+  disabled,
 }: {
+  variant: 'new' | 'daily' | 'fm' | 'chart' | 'mv' | 'playlist'
   icon: React.ElementType
   label: string
+  detail?: string
   coverUrl: string
-  onClick?: () => void
+  onClick: () => void
   disabled?: boolean
 }) {
+  const compact = variant === 'chart' || variant === 'mv' || variant === 'playlist'
+  const playable = variant === 'new' || variant === 'fm'
+  const src = variant === 'daily' ? heroUrl(artwork) : coverUrl(artwork)
+  const [failed, setFailed] = useState('')
+  const showCover = src && failed !== src
+
   return (
     <button
+      type="button"
+      className={`home-shortcut ${compact ? 'home-sleeve' : 'home-feature'}`}
+      data-variant={variant}
       onClick={onClick}
       disabled={disabled}
-      className={`relative overflow-hidden rounded-2xl aspect-[1/0.85] text-left transition-all hover:shadow-lg hover:-translate-y-0.5 ${
-        disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
-      }`}
+      title={detail}
     >
-      {/* Background image */}
-      {coverUrl ? (
-        <img src={coverUrl} alt="" className="absolute inset-0 w-full h-full object-cover" loading="lazy" decoding="async" />
-      ) : (
-        <div className="absolute inset-0 bg-gradient-to-br from-gray-200 to-gray-300 dark:from-gray-700 dark:to-gray-800" />
+      <span className="home-art" aria-hidden="true">
+        {showCover ? (
+          <img src={src} alt="" decoding="async" onError={() => setFailed(src)} />
+        ) : (
+          <Disc />
+        )}
+      </span>
+      <span className="home-symbol" aria-hidden="true">
+        <Icon />
+        {variant === 'daily' && new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })}
+      </span>
+      <span className="home-caption">
+        <strong>{label}</strong>
+        {detail && <span>{detail}</span>}
+      </span>
+      {!compact && (
+        <span className="home-action" aria-hidden="true">
+          {playable ? <Play fill="currentColor" /> : <ChevronRight />}
+        </span>
       )}
-      {/* Gradient overlay */}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
-      {/* Content */}
-      <div className="absolute inset-0 flex flex-col items-center justify-end pb-4">
-        <div className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center mb-2">
-          <Icon className="w-5 h-5 text-white" />
-        </div>
-        <span className="text-sm font-bold text-white text-shadow">{label}</span>
-      </div>
     </button>
   )
 }

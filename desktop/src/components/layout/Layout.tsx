@@ -39,6 +39,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const { menu } = useContextMenu()
   const location = useLocation()
   const isSongDetail = Boolean(matchPath('/song/:id', location.pathname))
+  const isUniverse = location.pathname === '/universe'
   const goBack = useBackNavigation()
   useEffect(() => { hideContextMenu() }, [location.key])
   const [isMiniPlayer, setIsMiniPlayer] = useState(false)
@@ -246,7 +247,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   return (
     <div className="dog-app-shell relative flex flex-col h-full bg-white dark:bg-[#1a1a1a] text-gray-900 dark:text-white overflow-hidden"
-      data-song-detail={isSongDetail || undefined}>
+      data-song-detail={isSongDetail || isUniverse || undefined} data-universe={isUniverse || undefined}>
       {/* Atmosphere layers — only visible under dog-theme via CSS */}
       <div className="dog-ambiance" aria-hidden>
         <span className="dog-blob dog-blob-a" />
@@ -255,10 +256,11 @@ export default function Layout({ children }: { children: ReactNode }) {
         <span className="dog-vignette" />
         <span className="dog-dust" />
       </div>
-      <TitleBar onCloseSongDetail={isSongDetail ? closeSongDetail : undefined} />
+      <TitleBar universe={isUniverse} onCloseSongDetail={isUniverse ? goBack : isSongDetail ? closeSongDetail : undefined} />
       <div className="relative z-[1] flex flex-1 overflow-hidden min-h-0">
         <Sidebar />
         <main ref={mainRef} className="dog-main flex-1 overflow-y-auto p-6 pb-24 relative [scrollbar-gutter:stable]"
+          data-home-page={location.pathname === '/' || undefined}
           data-settings-page={location.pathname === '/settings' || undefined}
           data-artist-page={location.pathname.startsWith('/artist/') || undefined}>
           <div className="dog-corner-pet" aria-hidden>

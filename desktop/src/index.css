@@ -982,9 +982,27 @@ html.dark .dog-app-shell[data-song-detail] {
 }
 
 .dog-main:has(.route-content > .universe-slot) {
-  padding: 12px 12px 16px;
+  padding: var(--song-detail-titlebar-height, 36px) 0 var(--song-detail-playerbar-height, 64px);
   overflow: hidden;
   scrollbar-gutter: auto;
+}
+
+.dog-app-shell[data-universe][data-song-detail] {
+  --song-detail-control: #eef1ff;
+  --song-detail-control-hover: #ffffff20;
+  --song-detail-top-shade: #050810;
+  background: #050810;
+}
+
+.dog-app-shell[data-universe][data-song-detail] .dog-main {
+  animation: none;
+  background: #050810;
+}
+
+.dog-app-shell[data-universe] .universe-page {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .universe-page {

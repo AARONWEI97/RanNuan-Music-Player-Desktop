@@ -35,6 +35,7 @@ export function useKeyboardShortcuts(config: KeyboardShortcutsConfig) {
         }
         break;
       case ' ':
+        if (target.closest('button,select,a[href],[role="button"]')) return;
         e.preventDefault();
         e.stopPropagation();
         config.onToggleMusic?.();

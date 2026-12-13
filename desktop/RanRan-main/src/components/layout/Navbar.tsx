@@ -1,11 +1,12 @@
 import { memo, useCallback, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Settings, Upload, FolderOpen, Tag, Search, Menu, X, ImagePlus } from 'lucide-react';
+import { Settings, Upload, FolderOpen, Tag, Search, Menu, X, Sparkles, Ellipsis, Music, Cpu } from 'lucide-react';
 import { usePhotoStore } from '../../store/usePhotoStore';
 import SortControl from './SortControl';
 
 interface NavbarProps {
   embedded?: boolean;
+  onMusic: () => void;
   onOpenSettings: () => void;
   onOpenUpload: () => void;
   onOpenAlbums: () => void;
@@ -24,31 +25,53 @@ const SearchBox = ({ embedded = false }: { embedded?: boolean }) => {
   return (
     <div className={`group relative flex min-w-0 items-center rounded-xl border border-white/10 bg-black/25 transition focus-within:border-cyber-blue/45 focus-within:bg-black/35 ${embedded ? 'h-8 flex-1' : 'h-10 w-full max-w-[310px]'}`}>
       <Search size={embedded ? 14 : 16} className="pointer-events-none ml-3 shrink-0 text-white/35 transition group-focus-within:text-cyber-blue" />
-      <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="搜索照片、标签或描述" className={`min-w-0 flex-1 bg-transparent px-2 text-white outline-none placeholder:text-white/30 ${embedded ? 'text-[11px]' : 'text-xs'}`} aria-label="搜索照片、标签或描述" />
+      <input autoFocus={embedded} value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="搜索照片、标签或描述" className={`min-w-0 flex-1 bg-transparent px-2 text-white outline-none placeholder:text-white/30 ${embedded ? 'text-[11px]' : 'text-xs'}`} aria-label="搜索照片、标签或描述" />
       {searchQuery ? <button type="button" onClick={() => setSearchQuery('')} className="mr-2 rounded-md p-1 text-white/35 hover:bg-white/10 hover:text-white" aria-label="清空搜索"><X size={13} /></button> : !embedded && <span className="mr-2 hidden text-[10px] text-white/25 sm:block">{visibleCount} 项</span>}
     </div>
   );
 };
 
-const Navbar = memo(({ embedded = false, onOpenSettings, onOpenUpload, onOpenAlbums, onOpenTags }: NavbarProps) => {
+const Navbar = memo(({ embedded = false, onMusic, onOpenSettings, onOpenUpload, onOpenAlbums, onOpenTags }: NavbarProps) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const toggleMobileMenu = useCallback(() => setMobileMenuOpen((prev) => !prev), []);
 
+  const album = usePhotoStore(s => s.albums.find(a => a.id === s.currentAlbumId)?.name);
+  const count = usePhotoStore(s => s.getFilteredPhotos().length);
+  const [search, setSearch] = useState(false);
+  const clearSearch = usePhotoStore(s => s.setSearchQuery);
+  const closeSearch = () => { clearSearch(''); setSearch(false); };
   if (embedded) {
     return (
-      <motion.nav initial={{ y: -18, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="absolute left-0 right-0 top-0 z-40" role="navigation" aria-label="照片工具">
-        <div className="mx-3 mt-3 flex min-h-12 items-center gap-2 rounded-2xl border border-white/12 bg-[#09111d]/80 px-2.5 shadow-xl shadow-black/20 backdrop-blur-xl">
-          <div className="hidden items-center gap-2 px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/45 lg:flex"><ImagePlus size={14} className="text-cyber-blue" />照片库</div>
-          <SearchBox embedded />
-          <SortControl compact className="shrink-0" />
-          <div className="flex shrink-0 items-center gap-1">
-            <button type="button" onClick={onOpenUpload} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-cyber-blue/35 bg-cyber-blue/10 px-2.5 text-[11px] font-medium text-cyber-blue hover:bg-cyber-blue/20" aria-label="上传照片"><Upload size={14} /><span className="hidden sm:inline">导入</span></button>
-            <button type="button" onClick={onOpenAlbums} className="grid h-8 w-8 place-items-center rounded-lg text-white/55 hover:bg-white/10 hover:text-white" aria-label="相册"><FolderOpen size={15} /></button>
-            <button type="button" onClick={onOpenTags} className="grid h-8 w-8 place-items-center rounded-lg text-white/55 hover:bg-white/10 hover:text-white" aria-label="标签"><Tag size={15} /></button>
-            <button type="button" onClick={onOpenSettings} className="grid h-8 w-8 place-items-center rounded-lg text-white/55 hover:bg-white/10 hover:text-white" aria-label="设置"><Settings size={15} /></button>
-          </div>
-        </div>
-      </motion.nav>
+      <nav className="orbit-nav" aria-label="照片工具" onKeyDown={e => {
+        if (e.key === 'Escape') {
+          if (mobileMenuOpen) setMobileMenuOpen(false);
+          else if (search) closeSearch();
+        }
+      }}>
+        {search ? <SearchBox embedded /> : (
+          <button className="orbit-album" onClick={onOpenAlbums} title={album || '全部照片'}>
+            <Sparkles /><strong>宇宙相册</strong><span>{album || '全部照片'}</span><small>{count}</small>
+          </button>
+        )}
+        <button title={search ? '关闭搜索' : '搜索照片'} onClick={() => search ? closeSearch() : setSearch(true)}>
+          {search ? <X /> : <Search />}
+        </button>
+        <button className="orbit-import" title="导入照片" onClick={onOpenUpload}><Upload />导入</button>
+        <button title="更多" aria-expanded={mobileMenuOpen} onClick={toggleMobileMenu}><Ellipsis /></button>
+        {mobileMenuOpen && <>
+          <div className="orbit-dismiss" onClick={toggleMobileMenu} />
+          <section className="orbit-menu">
+            <SortControl compact />
+            <button onClick={() => { toggleMobileMenu(); onOpenTags(); }}><Tag />标签管理</button>
+            <button onClick={() => { toggleMobileMenu(); onMusic(); }}><Music />音乐推荐</button>
+            <button onClick={() => { toggleMobileMenu(); onOpenSettings(); }}><Settings />宇宙设置</button>
+            <button onClick={() => {
+              toggleMobileMenu();
+              window.parent.postMessage({ type: 'universe:diagnostics' }, window.location.origin);
+            }}><Cpu />GPU 诊断</button>
+          </section>
+        </>}
+      </nav>
     );
   }
 

@@ -8,7 +8,7 @@ import { saveSession } from '@/services/sessionManager'
 import { showToast } from '@/utils/toast'
 import pkg from '../../../package.json'
 
-export default function TitleBar({ onCloseSongDetail }: { onCloseSongDetail?: () => void }) {
+export default function TitleBar({ onCloseSongDetail, universe }: { onCloseSongDetail?: () => void; universe?: boolean }) {
   const [isMaximized, setIsMaximized] = useState(false)
   const immersive = !!onCloseSongDetail
   const appWindow = isTauri() ? getCurrentWindow() : null
@@ -57,8 +57,8 @@ export default function TitleBar({ onCloseSongDetail }: { onCloseSongDetail?: ()
           type="button"
           onClick={onCloseSongDetail}
           className="song-detail-exit ml-3 flex size-8 items-center justify-center rounded-full"
-          title="收起歌曲详情"
-          aria-label="收起歌曲详情"
+          title={universe ? '返回播放器' : '收起歌曲详情'}
+          aria-label={universe ? '返回播放器' : '收起歌曲详情'}
         >
           <ChevronDown className="size-5" />
         </button>

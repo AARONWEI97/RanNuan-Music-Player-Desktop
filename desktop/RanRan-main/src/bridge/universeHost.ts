@@ -69,10 +69,10 @@ export function sendUniverseCmd(cmd: UniverseCommand) {
   )
 }
 
-export function requestUniverseSearch(keywords: string): string {
+export function requestUniverseSearch(keywords: string, searchOnly = false): string {
   const requestId = `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   useUniverseHostStore.setState({ search: null, searching: true })
-  sendUniverseCmd({ type: 'search', requestId, keywords })
+  sendUniverseCmd({ type: 'search', requestId, keywords, searchOnly })
   return requestId
 }
 

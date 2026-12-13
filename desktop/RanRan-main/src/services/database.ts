@@ -56,6 +56,7 @@ interface CinemaVideo {
 }
 
 export interface LibraryPhotoRecord {
+  soundtrack?: Photo['soundtrack'];
   id: string;
   name: string;
   description?: string;
@@ -708,17 +709,19 @@ class DatabaseService {
     updates: Partial<Omit<LibraryPhotoRecord, 'id' | 'data'>> & { data?: Blob },
   ): Promise<void> {
     await this.ensureInitialized();
-    const current = await this.db!.get('libraryPhotos', id);
+    const tx = this.db!.transaction('libraryPhotos', 'readwrite');
+    const current = await tx.store.get(id);
     if (!current) return;
     const defined = Object.fromEntries(
       Object.entries(updates).filter(([, value]) => value !== undefined),
     ) as Partial<LibraryPhotoRecord>;
-    await this.db!.put('libraryPhotos', {
+    await tx.store.put({
       ...current,
       ...defined,
       id,
       data: defined.data ?? current.data,
     });
+    await tx.done;
   }
 
   async getLibraryMeta(): Promise<LibraryMetaRecord | undefined> {

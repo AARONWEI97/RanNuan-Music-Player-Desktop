@@ -22,6 +22,8 @@ export interface UniverseSong {
 }
 
 export interface UniverseLyricLine {
+  startMs?: number
+  endMs?: number
   text: string
   sub?: string
 }
@@ -29,6 +31,7 @@ export interface UniverseLyricLine {
 export interface UniverseSnapshot {
   song: UniverseSong | null
   isPlay: boolean
+  playbackRate?: number
   isLoading: boolean
   /** 毫秒 */
   currentProgress: number
@@ -47,8 +50,9 @@ export type UniverseCommand =
   | { type: 'toggle-play' }
   | { type: 'next' }
   | { type: 'prev' }
-  | { type: 'search'; requestId: string; keywords: string }
+  | { type: 'search'; requestId: string; keywords: string; searchOnly?: boolean }
   | { type: 'play-song'; song: UniverseSong }
+  | { type: 'play-soundtrack'; song: UniverseSong }
 
 export interface UniverseSearchResult {
   requestId: string

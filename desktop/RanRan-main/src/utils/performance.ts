@@ -161,11 +161,12 @@ export function setStoredPerformanceTier(tier: PerformanceTier | 'auto') {
 }
 
 export function getPerformanceConfig(forceTier?: PerformanceTier): PerformanceConfig {
-  if (cachedConfig && !forceTier) return cachedConfig;
+  if (forceTier) return PERFORMANCE_PRESETS[forceTier];
+  if (cachedConfig) return cachedConfig;
 
   // 单次读取后再分支：拆成两次调用会让 TS 无法把 'auto' 从索引类型里窄化掉
   const stored = getStoredPerformanceTier();
-  const tier: PerformanceTier = forceTier ?? (stored === 'auto' ? detectGPUTier() : stored);
+  const tier: PerformanceTier = (stored === 'auto' ? detectGPUTier() : stored);
   cachedConfig = { ...PERFORMANCE_PRESETS[tier] };
 
   return cachedConfig;

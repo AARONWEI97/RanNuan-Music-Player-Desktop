@@ -1,91 +1,88 @@
-import { useEffect, useRef, useState, memo } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useUniverseHostStore } from '../../bridge/universeHost';
+import type { UniverseSnapshot } from '../../bridge/protocol';
 
-interface MeteorData {
-  id: number;
-  text: string;
-  sub?: string;
-  left: number;
-  duration: number;
-  drift: number;
-  tilt: number;
+function activeLine({ lyric }: UniverseSnapshot) {
+  return lyric?.lines[lyric.index];
 }
 
-const SPARKS = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+function LyricMeteors({ preview }: { preview: boolean }) {
+  // postMessage clones the entire snapshot even when only playback time changes.
+  const { songId, start, end, text, sub } = useUniverseHostStore(useShallow(({ snapshot }) => {
+    const line = activeLine(snapshot);
+    return {
+      songId: snapshot.song?.id, start: line?.startMs, end: line?.endMs ?? snapshot.duration,
+      text: line?.text, sub: line?.sub,
+    };
+  }));
+  const ref = useRef<HTMLDivElement>(null);
+  const span = start !== undefined && end > start ? end - start : 4600;
+  const duration = Math.min(8500, Math.max(800, span));
+  const key = [songId, start, text].join(':');
 
-const LyricMeteors: React.FC = () => {
-  const lyric = useUniverseHostStore((s) => s.snapshot.lyric);
-  const isPlay = useUniverseHostStore((s) => s.snapshot.isPlay);
-  const [meteors, setMeteors] = useState<MeteorData[]>([]);
-  const lastKey = useRef('');
+  useLayoutEffect(() => {
+    if (!ref.current) return;
+    const animations = ref.current.getAnimations({ subtree: true });
+    if (!animations.length) return;
 
-  const current = lyric && lyric.index >= 0 ? lyric.lines[lyric.index] : null;
-  const lineKey = current ? `${current.text}\n${current.sub || ''}` : '';
+    let anchor = 0;
+    let since = 0;
+    let speed = -1;
+    let lastSample = -1;
+    const sync = ({ snapshot }: { snapshot: UniverseSnapshot }) => {
+      const line = activeLine(snapshot);
+      if (snapshot.song?.id !== songId || line?.startMs !== start || line?.text !== text) return;
+      const now = performance.now();
+      const rate = snapshot.isPlay ? snapshot.playbackRate || 1 : 0;
+      const elapsed = Math.max(0, snapshot.currentProgress - (start ?? 0));
+      // Ignore jitter from the host's 250 ms progress samples. CSS owns the flight.
+      if (speed === rate && elapsed === lastSample) return;
+      const backwards = elapsed < lastSample;
+      lastSample = elapsed;
+      const drift = elapsed - (anchor + (now - since) * speed);
+      if (!backwards && speed === rate && Math.abs(drift) <= 550 * rate) return;
+      anchor = elapsed;
+      since = now;
+      speed = rate;
+      for (const anim of animations) {
+        if (rate === 0) anim.pause();
+        else {
+          anim.playbackRate = rate;
+          if (anim.playState === 'paused') anim.play();
+        }
+        anim.currentTime = elapsed;
+      }
+    };
+    sync(useUniverseHostStore.getState());
+    return useUniverseHostStore.subscribe(sync);
+  }, [songId, start, text, duration]);
 
-  useEffect(() => {
-    if (!isPlay || !current?.text.trim()) return;
-    if (lineKey === lastKey.current) return;
-    lastKey.current = lineKey;
-
-    const id = Date.now() + Math.floor(Math.random() * 1000);
-    const duration = 4200 + Math.random() * 900;
-    setMeteors((prev) => [
-      ...prev.slice(-2),
-      {
-        id,
-        text: current.text,
-        sub: current.sub,
-        left: 18 + Math.random() * 54,
-        duration,
-        drift: -8 + Math.random() * 16,
-        tilt: 8 + Math.random() * 10,
-      },
-    ]);
-
-    const timer = window.setTimeout(() => {
-      setMeteors((prev) => prev.filter((item) => item.id !== id));
-    }, duration + 120);
-
-    return () => window.clearTimeout(timer);
-  }, [current, isPlay, lineKey]);
-
-  if (meteors.length === 0) return null;
-
+  if (!text?.trim()) return null;
+  const lane = (start ?? text.length) % 3;
   return (
-    <div className="lyric-meteor-layer" aria-hidden>
-      {meteors.map((meteor) => (
-        <div
-          key={meteor.id}
-          className="lyric-meteor"
-          style={{
-            left: `${meteor.left}%`,
-            animationDuration: `${meteor.duration}ms`,
-            ['--meteor-drift' as string]: `${meteor.drift}vw`,
-            ['--meteor-tilt' as string]: `${meteor.tilt}deg`,
-            ['--burst-delay' as string]: `${Math.round(meteor.duration * 0.72)}ms`,
-          }}
-        >
-          <span className="lyric-meteor-trail" />
-          <span className="lyric-meteor-head" />
-          <span className="lyric-meteor-copy">
-            <span className="lyric-meteor-text">{meteor.text}</span>
-            {meteor.sub ? <span className="lyric-meteor-sub">{meteor.sub}</span> : null}
-          </span>
-          <span className="lyric-meteor-burst">
-            {SPARKS.map((spark) => (
-              <i
-                key={spark}
-                className="lyric-meteor-spark"
-                style={{ ['--spark-i' as string]: String(spark) }}
-              />
-            ))}
-            <i className="lyric-meteor-flash" />
-            <i className="lyric-meteor-ring" />
-          </span>
-        </div>
-      ))}
+    <div className="lyric-meteor-layer" data-preview={preview || undefined}
+      data-side={lane === 1 ? 'right' : 'left'} aria-hidden>
+      <div ref={ref} key={key} className="lyric-meteor" style={{
+        left: preview ? '11%' : (lane * 8 + 3) + '%', animationDuration: duration + 'ms',
+        ['--meteor-drift' as string]: lane === 2 ? '-3cqw' : '3cqw',
+        ['--meteor-tilt' as string]: lane === 2 ? '6deg' : '-6deg',
+        ['--burst-delay' as string]: Math.round(duration * 0.8) + 'ms',
+      }}>
+        <span className="lyric-meteor-trail" />
+        <span className="lyric-meteor-head" />
+        <span className="lyric-meteor-copy">
+          <span className="lyric-meteor-text">{text}</span>
+          {sub && <span className="lyric-meteor-sub">{sub}</span>}
+        </span>
+        <span className="lyric-meteor-burst">
+          <i className="lyric-meteor-spark" />
+          <i className="lyric-meteor-flash" />
+          <i className="lyric-meteor-ring" />
+        </span>
+      </div>
     </div>
   );
-};
+}
 
 export default memo(LyricMeteors);

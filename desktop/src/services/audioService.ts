@@ -555,21 +555,25 @@ export async function playSong(song: SongResult, autoPlay = true, startAtMs = 0)
 // ==================== Preload Next Song ====================
 
 // P1-10: 预加载歌词（非阻塞，失败不影响播放）
-function preloadLyric(song: SongResult) {
-  if (song.lyric) return // 已有歌词
-  getMusicLrc(Number(song.id)).then((res) => {
-    const apiLyric = res?.data ?? res
-    const parsed = parseLyric(apiLyric as Parameters<typeof parseLyric>[0])
-    if (parsed) {
-      song.lyric = parsed
-      // 歌词是播放后的异步数据，直接挂到歌曲对象不会触发 Zustand
-      // 订阅；副窗口需要这一帧才能从「暂无歌词」切换到真实歌词。
-      if (usePlayerStore.getState().playMusic?.id === song.id) {
-        usePlayerStore.getState().setPlayMusic({ ...song })
-      }
-      console.log(`[Audio] Preloaded lyric for "${song.name}"`)
+const pendingLyrics = new Map<number, Promise<void>>()
+
+// Playback and the universe view may ask for the same lyrics simultaneously.
+export function preloadLyric(song: SongResult) {
+  if (song.lyric?.lrcArray?.length && song.lyric.lrcTimeArray?.length) return
+  const id = Number(song.id)
+  if (!Number.isSafeInteger(id) || id <= 0 || pendingLyrics.has(id)) return
+  const request = getMusicLrc(id).then(res => {
+    const parsed = parseLyric((res?.data ?? res) as Parameters<typeof parseLyric>[0])
+    if (!parsed?.lrcArray.length) return
+    song.lyric = parsed
+    const player = usePlayerStore.getState()
+    const current = player.playMusic
+    if (current && String(current.id) === String(song.id)) {
+      player.setPlayMusic({ ...current, lyric: parsed })
     }
-  }).catch(() => {/* lyric preload is non-critical */})
+  }).catch(() => { /* Lyrics must not interrupt audio playback. */ })
+    .finally(() => pendingLyrics.delete(id))
+  pendingLyrics.set(id, request)
 }
 
 function preloadNextSong() {

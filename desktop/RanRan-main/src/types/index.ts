@@ -1,4 +1,9 @@
+import type { UniverseSong } from '../bridge/protocol';
+
+export type Soundtrack = Pick<UniverseSong, 'id' | 'name' | 'artist'>;
+
 export interface Photo {
+  soundtrack?: Soundtrack | null;
   id: string;
   url: string;
   thumbnail?: string;
@@ -14,6 +19,7 @@ export interface Photo {
 }
 
 export interface Album {
+  soundtrack?: Soundtrack | null;
   id: string;
   name: string;
   description?: string;

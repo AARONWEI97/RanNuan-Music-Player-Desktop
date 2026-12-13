@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { v4 as uuidv4 } from 'uuid';
-import type { Photo, Album, Tag } from '../../types';
+import type { Photo, Album, Tag, Soundtrack } from '../../types';
 import { compressImageInWorker } from '../../services/imageWorker';
 import { dbService, type LibraryPhotoRecord } from '../../services/database';
 
@@ -42,6 +42,7 @@ interface PhotoState {
 }
 
 interface PhotoActions {
+  setSoundtrack: (scope: 'album' | 'photo', id: string, song: Soundtrack | null) => Promise<void>;
   loadLibrary: () => Promise<void>;
   addPhoto: (file: File, albumId: string, onProgress?: (progress: number) => void) => Promise<Photo>;
   addPhotos: (files: File[], albumId: string, onProgress?: (done: number, total: number) => void) => Promise<{ photos: Photo[]; failed: number[] }>;
@@ -70,9 +71,16 @@ interface PhotoActions {
 
 export type PhotoStore = PhotoState & PhotoActions;
 
+function readSoundtrack(song?: Soundtrack | null): Soundtrack | null {
+  if (!song || !song.id || !['number', 'string'].includes(typeof song.id) ||
+      typeof song.name !== 'string' || typeof song.artist !== 'string') return null;
+  return { id: song.id, name: song.name, artist: song.artist };
+}
+
 function toPhoto(record: LibraryPhotoRecord): Photo {
   return {
     id: record.id,
+    soundtrack: readSoundtrack(record.soundtrack),
     url: undefined as unknown as string,
     thumbnail: record.thumbnail,
     name: record.name,
@@ -385,6 +393,28 @@ export const usePhotoStore = create<PhotoStore>()((set, get) => {
       await enqueueMetaSave();
     },
 
+    setSoundtrack: async (scope, id, song) => {
+      if (!get().libraryReady) throw new Error('照片库尚未就绪');
+      const soundtrack = readSoundtrack(song);
+      if (song && !soundtrack) throw new Error('歌曲信息不完整');
+      if (scope === 'photo') {
+        await dbService.patchLibraryPhoto(id, { soundtrack });
+        set(state => ({ photos: state.photos.map(p => p.id === id ? { ...p, soundtrack } : p) }));
+        return;
+      }
+      // Serialize with album edits. Publish the field only after IndexedDB commits.
+      const save = metaQueue.then(async () => {
+        const { albums, tags, currentAlbumId } = get();
+        const update = (album: Album) => album.id === id ? { ...album, soundtrack } : album;
+        await dbService.saveLibraryMeta({
+          key: 'library', albums: albums.map(update), tags, currentAlbumId, legacyMigrated: true,
+        });
+        set(state => ({ albums: state.albums.map(update) }));
+      });
+      metaQueue = save.catch(() => {});
+      await save;
+    },
+
     updatePhoto: (id: string, updates: Partial<Photo>) => {
       set((state) => ({
         photos: state.photos.map((photo) =>
@@ -580,6 +610,7 @@ export const usePhotoStore = create<PhotoStore>()((set, get) => {
           id: photo.id,
           name: photo.name,
           description: photo.description,
+          soundtrack: readSoundtrack(photo.soundtrack),
           tags: Array.isArray(photo.tags) ? photo.tags : [],
           albumId: photo.albumId,
           createdAt: photo.createdAt || Date.now(),
@@ -597,8 +628,9 @@ export const usePhotoStore = create<PhotoStore>()((set, get) => {
         createdAt: Date.now(),
         photoCount: records.length,
       };
-      const nextAlbums = (albums.length ? albums : [fallbackAlbum]).map((album) => ({
+      const nextAlbums: Album[] = (albums.length ? albums : [fallbackAlbum]).map((album) => ({
         ...album,
+        soundtrack: readSoundtrack(album.soundtrack),
         photoCount: records.filter((photo) => photo.albumId === album.id).length,
       }));
       const known = new Set(nextAlbums.map((album) => album.id));
